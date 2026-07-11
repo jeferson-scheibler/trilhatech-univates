@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ranking · Desafio RJ45</title>
+<link rel="icon" type="image/png" href="/static/img/favicon.png">
 <!--
   Public leaderboard "telão" for a monitor at the stand. Reads the shared
   server ranking (GET /api/rj45/leaderboard/?limit=10) and auto-refreshes.
@@ -34,6 +35,7 @@
   .wrap { max-width: 1000px; margin: 0 auto; padding: clamp(24px, 4vw, 48px) clamp(18px, 4vw, 40px) 48px; min-height: 100vh; display: flex; flex-direction: column; }
 
   header { text-align: center; margin-bottom: clamp(20px, 3vw, 34px); }
+  .brandLogo { display: block; height: clamp(22px, 3vw, 30px); width: auto; margin: 0 auto 16px; opacity: 0.85; }
   .kicker {
     display: inline-block; font-family: var(--font-display); font-weight: 800;
     font-size: clamp(11px, 1.4vw, 14px); letter-spacing: 0.14em; text-transform: uppercase;
@@ -93,6 +95,7 @@
 <body>
 <div class="wrap">
   <header>
+    <img class="brandLogo" src="/static/img/logo-univates-horizontal.png" alt="Univates">
     <span class="kicker">Feira de Cursos · Laboratório de Redes</span>
     <h1>Ranking <span class="accent">RJ45</span></h1>
     <p class="sub">Os mais rápidos e precisos no Desafio RJ45</p>
