@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trilha Tech</title>
+<style>
+  :root {
+    --navy-deep: #0a1430; --navy: #10214a; --navy-2: #16295e;
+    --orange: #f7941e; --orange-dark: #c96f0a; --blue: #2f8fe0; --blue-dark: #1c6bb8;
+    --white: #fdfaf3; --ink-dim: #9fb2d9; --ink-dimmer: #6d80a8;
+    --font-display: -apple-system, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+    --font-body: -apple-system, "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; min-height: 100%;
+    background:
+      radial-gradient(circle at 10% 12%, rgba(47,143,224,0.16), transparent 42%),
+      radial-gradient(circle at 92% 88%, rgba(247,148,30,0.12), transparent 44%),
+      var(--navy-deep);
+    color: var(--white); font-family: var(--font-body);
+  }
+  .wrap {
+    min-height: 100vh; max-width: 760px; margin: 0 auto;
+    padding: clamp(28px, 6vw, 64px) 24px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; gap: 30px;
+  }
+  .kicker {
+    display: inline-block; font-family: var(--font-display); font-weight: 800;
+    font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: #2a1500;
+    background: var(--orange); padding: 6px 16px; border-radius: 3px;
+    transform: rotate(-1.5deg); box-shadow: 0 3px 0 rgba(159,71,0,0.45);
+  }
+  h1 { margin: 12px 0 0; font-family: var(--font-display); font-weight: 900; font-size: clamp(32px, 6vw, 54px); line-height: 1; }
+  p.sub { color: var(--ink-dim); font-size: 15px; max-width: 480px; margin: 0; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 100%; max-width: 560px; }
+  @media (max-width: 560px) { .cards { grid-template-columns: 1fr; } }
+  .card {
+    display: block; text-decoration: none; color: inherit;
+    background: linear-gradient(165deg, #16295e, #0a1430 85%);
+    border: 1px solid rgba(159,178,217,0.22);
+    box-shadow: 0 0 0 1px var(--blue), 0 14px 30px rgba(0,0,0,0.45);
+    clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+    padding: 22px 20px; text-align: left; transition: transform 0.15s ease;
+  }
+  .card:hover { transform: translateY(-3px); }
+  .card b { display: block; font-family: var(--font-display); font-weight: 800; font-size: 17px; margin-bottom: 6px; }
+  .card span { font-size: 12.5px; color: var(--ink-dim); line-height: 1.4; }
+  .foot { font-family: var(--font-mono); font-size: 11px; color: var(--ink-dimmer); }
+  .foot a { color: var(--ink-dim); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <span class="kicker">Feira de Cursos · Laboratório de Redes</span>
+    <h1>Trilha Tech</h1>
+    <p class="sub">Caça aos desafios pelo campus e o Desafio RJ45 — feitos para a feira de cursos.</p>
+  </div>
+
+  <div class="cards">
+    <a class="card" href="/desafios/">
+      <b>Mapa de Desafios</b>
+      <span>Encontre as placas pelo campus e resolva os mini-desafios de lógica e tecnologia.</span>
+    </a>
+    <a class="card" href="/rj45-challenge/">
+      <b>Desafio RJ45</b>
+      <span>Memorize a sequência de cores do cabo de rede e reproduza contra o tempo.</span>
+    </a>
+  </div>
+
+  <div class="foot"><a href="/ranking/">ver ranking</a></div>
+</div>
+</body>
+</html>

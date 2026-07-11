@@ -1,0 +1,1445 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Desafio RJ45</title>
+<!--
+  DESIGN PLAN
+  This honors the identity the user already handed us in their two posters
+  (deep navy ground, node/line texture, orange+blue accent pair, a silver
+  RJ45 plug with gold pins and eight candy-striped wires), while unifying
+  every panel — how-to, leaderboard, result — under one "HUD card" shell:
+  a diagonal-cut corner (clip-path, echoing a scoreboard/ID-card notch),
+  a navy-to-black gradient, a thin neon border-glow, and a soft radial
+  glow tucked behind the content. Buttons get the same diagonal-cut
+  language at a smaller scale plus a colored glow, replacing the earlier
+  chunky drop-shadow "poster button" look — press feedback is a scale-down
+  + glow dim instead of a sticker sinking into a ledge.
+
+  Color: --navy-deep #0a1430 (page ground) · --navy-2 #16295e (panel
+  gradient top) · --orange #f7941e / --blue #2f8fe0 (the two CTA + accent
+  hues) · --gold/--silver/--bronze (medal tiers, reused for the podium and
+  a perfect-round result) · --success/--danger (per-wire result only).
+
+  Podium: flattened back to 2D (an earlier 3D tilt + floating glow badly
+  misaligned) — hex avatar, riser block and an ambient glow now stack
+  directly on the same column with no disconnected floating parts; the
+  glow is anchored to the whole column via a stacking-context + negative
+  z-index child, not a separate floating div.
+
+  Layout: everything (masthead, both left-column cards, the whole game
+  board on the right) is sized to fit one 100vh screen with no scrolling
+  — this runs on an unattended kiosk/tablet at a stand, so a cut-off
+  bottom card would be worse than a slightly tighter layout.
+-->
+<style>
+  :root {
+    --navy-deep: #0a1430;
+    --navy: #10214a;
+    --navy-2: #16295e;
+    --navy-3: #1c3272;
+    --orange: #f7941e;
+    --orange-dark: #c96f0a;
+    --blue: #2f8fe0;
+    --blue-dark: #1c6bb8;
+    --green: #3aa655;
+    --brown: #8a5a3a;
+    --gold: #e8b923;
+    --silver: #c7cdd6;
+    --bronze: #b8703a;
+    --white: #fdfaf3;
+    --ink-dim: #9fb2d9;
+    --ink-dimmer: #6d80a8;
+    --success: #34c471;
+    --danger: #ef5350;
+    --font-display: -apple-system, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+    --font-body: -apple-system, "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  /* the [hidden] attribute must always win over component display rules,
+     otherwise .hidden = true on flex/block elements does nothing */
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0; height: 100%;
+    background: var(--navy-deep);
+    color: var(--white);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  .stage {
+    position: relative;
+    height: 100vh; height: 100dvh;
+    overflow: hidden;
+    padding: 28px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* ---------------- background texture ---------------- */
+  .bgfx {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(circle at 8% 15%, rgba(47,143,224,0.18), transparent 40%),
+      radial-gradient(circle at 92% 82%, rgba(247,148,30,0.14), transparent 42%),
+      var(--navy-deep);
+  }
+
+  /* hero canvas: flowing signal strands + RJ45 connector */
+  #bgArt {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none;
+    opacity: 0.5;
+  }
+
+  /* ---------------- two-column layout ---------------- */
+  .layout {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; justify-content: center;
+    gap: clamp(48px, 9vw, 140px);
+    width: 100%; max-width: 1320px;
+    margin: 0 auto;
+    flex: 1;
+    min-height: 0;
+  }
+  .colInfo {
+    flex: 0 0 clamp(320px, 30vw, 420px);
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .colGame {
+    flex: 0 0 auto; min-width: 0;
+    display: flex; flex-direction: column; align-items: center; gap: 18px;
+  }
+
+  /* ---------------- masthead ---------------- */
+  .masthead {
+    position: relative; z-index: 2;
+    text-align: left;
+    animation: dropIn 0.6s cubic-bezier(.2,.8,.2,1) both;
+  }
+  .kicker {
+    display: inline-block;
+    position: relative;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 12.5px;
+    letter-spacing: 0.05em;
+    color: #2a1500;
+    text-transform: uppercase;
+    background: var(--orange);
+    padding: 7px 17px 8px;
+    border-radius: 3px;
+    transform: rotate(-2.5deg);
+    box-shadow: 0 4px 0 rgba(159,71,0,0.45), 0 9px 16px rgba(0,0,0,0.35);
+    margin-bottom: 12px;
+  }
+  .kicker::after {
+    content: "";
+    position: absolute; top: -8px; right: 12px;
+    width: 32px; height: 15px;
+    background: repeating-linear-gradient(100deg, rgba(255,255,255,0.55) 0 3px, rgba(255,255,255,0.32) 3px 6px);
+    transform: rotate(-8deg);
+    border-radius: 1px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.22);
+  }
+  .masthead h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: clamp(34px, 4vw, 52px);
+    letter-spacing: -0.01em;
+    line-height: 1;
+    color: var(--white);
+    text-shadow: 0 3px 0 rgba(0,0,0,0.35);
+  }
+  .masthead h1 .accent {
+    position: relative;
+    display: inline-block;
+    color: var(--white);
+    padding: 0 7px;
+    z-index: 1;
+  }
+  .masthead h1 .accent::before {
+    content: "";
+    position: absolute;
+    left: -3px; right: -3px; top: 10%; bottom: 6%;
+    background: var(--blue);
+    border-radius: 2px 10px 3px 8px;
+    transform: rotate(-1.6deg);
+    z-index: -1;
+    opacity: 0.94;
+  }
+  .dek {
+    margin: 8px 0 0;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--ink-dim);
+  }
+
+  /* ---------------- hud (mid-round) ---------------- */
+  .hud {
+    position: relative; z-index: 2;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    /* extra room below so the phase label clears the plug's RJ45 tab,
+       which sticks up ~20px above the plug body */
+    margin-bottom: 16px;
+  }
+  .stage[data-state="memorize"] .hud,
+  .stage[data-state="cover"] .hud,
+  .stage[data-state="answer"] .hud { display: flex; }
+
+  .ringWrap { position: relative; width: 88px; height: 88px; }
+  .ringTrack {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(var(--ring-color, var(--blue)) calc(var(--pct, 1) * 360deg), rgba(255,255,255,0.14) 0);
+    -webkit-mask: radial-gradient(closest-side, transparent 65%, black 66%);
+            mask: radial-gradient(closest-side, transparent 65%, black 66%);
+  }
+  .ringLabel {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-weight: 700; font-size: 26px;
+    font-variant-numeric: tabular-nums;
+  }
+  .phaseLabel {
+    font-family: var(--font-display); font-weight: 800;
+    font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--white);
+  }
+
+  /* ---------------- board ---------------- */
+  .board {
+    position: relative; z-index: 2;
+    display: flex; flex-direction: column; align-items: center;
+    gap: 12px;
+  }
+
+  .plugWrap { animation: dropIn 0.6s 0.1s cubic-bezier(.2,.8,.2,1) both; }
+  .plug {
+    position: relative;
+    background: linear-gradient(160deg, #f2f3f5, #c7cbd2 45%, #9ea3ad 100%);
+    border-radius: 18px 18px 11px 11px;
+    box-shadow:
+      inset 0 2px 0 rgba(255,255,255,0.65),
+      inset 0 -8px 16px rgba(0,0,0,0.28),
+      0 18px 40px rgba(0,0,0,0.5);
+    padding: 34px 26px 22px;
+  }
+  .tab {
+    position: absolute; top: -20px; left: 50%; transform: translateX(-50%);
+    width: 118px; height: 28px;
+    background: linear-gradient(160deg, #f7f8fa, #c2c6cd);
+    border-radius: 8px 8px 0 0;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.75), 0 -2px 6px rgba(0,0,0,0.15);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-weight: 700; font-size: 12px;
+    letter-spacing: 0.08em; color: #5a5f6a;
+  }
+
+  .channels { display: flex; gap: 8px; }
+  .channel {
+    all: unset;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    width: 34px; cursor: pointer;
+  }
+  .channel:disabled { cursor: default; }
+  .channel:focus-visible { outline: 3px solid var(--orange); outline-offset: 4px; border-radius: 8px; }
+  .pin {
+    width: 13px; height: 26px; border-radius: 2px 2px 1px 1px;
+    background: linear-gradient(180deg, #ffe28a, #d9a020 60%, #8a6a10);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.6);
+  }
+  .wire {
+    width: 30px; height: 138px; border-radius: 4px;
+    position: relative; overflow: hidden;
+    background: rgba(10,15,25,0.35);
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.2);
+    transition: box-shadow 0.25s ease;
+  }
+  .wire .fill {
+    position: absolute; inset: 0;
+    transform: translateY(0%);
+    transition: transform 0.55s cubic-bezier(.65,0,.35,1);
+  }
+  .channel.covered .wire .fill { transform: translateY(-105%); }
+  .channel.empty .wire .fill { opacity: 0; }
+  .idx {
+    font-family: var(--font-mono); font-weight: 700; font-size: 11px;
+    color: #4b5568;
+  }
+  .channel.correct .wire { box-shadow: inset 0 0 0 3px var(--success); }
+  .channel.wrong .wire { box-shadow: inset 0 0 0 3px var(--danger); }
+  .channel.selectable .wire { box-shadow: inset 0 0 0 2px rgba(247,148,30,0.7); }
+
+  /* ---------------- tray ---------------- */
+  .tray {
+    display: none;
+    gap: 12px; justify-content: center; flex-wrap: wrap;
+    padding: 14px 20px;
+    background: var(--navy-2);
+    border-radius: 18px;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.05), 0 8px 20px rgba(0,0,0,0.35);
+    max-width: 520px;
+  }
+  .stage[data-state="answer"] .tray { display: flex; }
+  .ball {
+    all: unset; cursor: pointer;
+    width: 42px; height: 42px; border-radius: 50%;
+    position: relative;
+    box-shadow:
+      inset 0 3px 5px rgba(255,255,255,0.35),
+      inset 0 -5px 7px rgba(0,0,0,0.35),
+      0 4px 10px rgba(0,0,0,0.4);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .ball .fill { position: absolute; inset: 0; border-radius: 50%; }
+  .ball:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+  .ball[data-placed="true"] { opacity: 0.14; box-shadow: none; cursor: default; }
+  .ball.selected { transform: translateY(-6px) scale(1.1); box-shadow: 0 0 0 3px var(--orange), 0 10px 16px rgba(0,0,0,0.5); }
+
+  /* ---------------- buttons: diagonal-cut HUD controls ---------------- */
+  .actions { display: none; }
+  .stage[data-state="answer"] .actions { display: flex; }
+  .btn {
+    all: unset; cursor: pointer;
+    position: relative;
+    font-family: var(--font-display); font-weight: 800;
+    font-size: 15px; letter-spacing: 0.03em;
+    padding: 14px 32px;
+    text-align: center;
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+    transition: transform 0.12s ease, filter 0.2s ease;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:active { transform: scale(0.96); filter: brightness(0.94); }
+  .btn:focus-visible { outline: 2px solid var(--white); outline-offset: 3px; }
+  .btn-orange {
+    background: linear-gradient(165deg, #ffb454, var(--orange) 55%, var(--orange-dark));
+    color: #2a1500;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2), 0 10px 22px -10px rgba(247,148,30,0.75);
+  }
+  .btn-cta {
+    background: linear-gradient(165deg, #74bdef, var(--blue) 55%, var(--blue-dark));
+    color: #051a30;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2), 0 10px 22px -10px rgba(47,143,224,0.75);
+  }
+  .btn[disabled] { opacity: 0.4; cursor: default; }
+
+  /* ---------------- HUD card shell — shared by side panels + match card ---------------- */
+  .panels {
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .panel, .matchCard {
+    position: relative;
+    background: linear-gradient(165deg, #16295e, #0a1430 85%);
+    border: 1px solid rgba(159,178,217,0.22);
+    box-shadow: 0 0 0 1px var(--blue), 0 14px 30px rgba(0,0,0,0.45), 0 0 26px -10px rgba(47,143,224,0.5);
+  }
+  .panel {
+    clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+    padding: 18px 22px;
+    width: 100%;
+    animation: dropIn 0.6s 0.2s cubic-bezier(.2,.8,.2,1) both;
+  }
+  .cardGlow {
+    position: absolute; inset: -30% -10% auto -10%; height: 60%;
+    background: radial-gradient(closest-side, rgba(47,143,224,0.28), transparent 72%);
+    filter: blur(2px);
+    pointer-events: none;
+  }
+  .cardContent { position: relative; z-index: 1; }
+
+  .panel h2 {
+    font-family: var(--font-display); font-weight: 800; font-size: 14px;
+    letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--white); margin: 0 0 12px;
+  }
+  .howto ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 11px; }
+  .howto li { display: flex; gap: 11px; align-items: flex-start; }
+  .howto .icon {
+    flex: none; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--navy-3);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--blue);
+  }
+  .howto .icon svg { width: 15px; height: 15px; }
+  .howto .txt b { display: block; font-size: 12.5px; color: var(--white); }
+  .howto .txt span { font-size: 11.5px; color: var(--ink-dim); line-height: 1.35; }
+
+  /* ---------------- podium (flat — no 3D tilt) ---------------- */
+  .podium {
+    display: flex; align-items: flex-end; justify-content: center;
+    gap: 10px; padding-top: 10px;
+  }
+  .pedestal {
+    position: relative; z-index: 0;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    width: 33%;
+  }
+  .pedestal-glow { display: none; }
+
+  .pedestal .avatar {
+    width: 40px; height: 40px;
+    clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-weight: 800; font-size: 15px;
+    border: 2px dashed rgba(159,178,217,0.35);
+    color: var(--ink-dimmer);
+    background: var(--navy-3);
+    transition: transform 0.4s cubic-bezier(.34,1.56,.64,1), border-color 0.3s ease, background 0.3s ease, color 0.3s ease, filter 0.4s ease;
+  }
+  .pedestal .plate {
+    font-family: var(--font-mono);
+    font-size: 11px; font-weight: 700; color: var(--ink-dim);
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    letter-spacing: 0.02em;
+  }
+  .pedestal .score {
+    font-family: var(--font-mono); font-size: 10px; color: var(--ink-dimmer);
+    font-variant-numeric: tabular-nums; min-height: 12px;
+  }
+  .pedestal .block {
+    width: 100%; border-radius: 3px;
+    display: flex; align-items: flex-start; justify-content: center;
+    padding-top: 5px;
+    background:
+      repeating-linear-gradient(115deg, rgba(255,255,255,0.03) 0 2px, transparent 2px 8px),
+      linear-gradient(175deg, #1c3272, #0c1836 88%);
+    box-shadow: inset 0 0 0 1px rgba(159,178,217,0.15), inset 0 10px 14px -10px rgba(255,255,255,0.08);
+    border-top: 2px solid rgba(159,178,217,0.3);
+    transform-origin: bottom center;
+    transform: scaleY(0.6);
+    opacity: 0.75;
+    transition: transform 0.5s cubic-bezier(.22,1.4,.36,1), border-color 0.4s ease, box-shadow 0.4s ease, opacity 0.4s ease;
+  }
+  .pedestal.rank1 .block { height: 58px; }
+  .pedestal.rank2 .block { height: 42px; }
+  .pedestal.rank3 .block { height: 30px; }
+  .rankNum {
+    font-family: var(--font-mono); font-weight: 800; font-size: 14px;
+    color: rgba(200,215,240,0.5);
+  }
+
+  .pedestal.rank1 { --rank-glow: rgba(232,185,35,0.55); }
+  .pedestal.rank2 { --rank-glow: rgba(199,205,214,0.5); }
+  .pedestal.rank3 { --rank-glow: rgba(184,112,58,0.5); }
+
+  .pedestal.filled .avatar {
+    border-style: solid; color: #0a1224;
+    transform: scale(1);
+  }
+  .pedestal.filled.rank1 .avatar { background: linear-gradient(160deg, #ffe27a, var(--gold) 70%); border-color: var(--gold); filter: drop-shadow(0 0 6px rgba(232,185,35,0.75)); }
+  .pedestal.filled.rank2 .avatar { background: linear-gradient(160deg, #eef1f4, var(--silver) 70%); border-color: var(--silver); filter: drop-shadow(0 0 5px rgba(199,205,214,0.6)); }
+  .pedestal.filled.rank3 .avatar { background: linear-gradient(160deg, #d79a6a, var(--bronze) 70%); border-color: var(--bronze); filter: drop-shadow(0 0 5px rgba(184,112,58,0.6)); }
+  .pedestal.filled .block { opacity: 1; transform: scaleY(1); }
+  .pedestal.filled.rank1 .block { border-top-color: var(--gold); box-shadow: inset 0 0 0 1px rgba(232,185,35,0.35), 0 0 14px -6px rgba(232,185,35,0.6); }
+  .pedestal.filled.rank2 .block { border-top-color: var(--silver); box-shadow: inset 0 0 0 1px rgba(199,205,214,0.3), 0 0 13px -6px rgba(199,205,214,0.5); }
+  .pedestal.filled.rank3 .block { border-top-color: var(--bronze); box-shadow: inset 0 0 0 1px rgba(184,112,58,0.3), 0 0 13px -6px rgba(184,112,58,0.5); }
+  .pedestal.filled .rankNum { color: rgba(255,255,255,0.85); }
+  .pedestal.filled .plate { color: var(--white); }
+
+  .podiumInvite {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    margin-top: 4px;
+  }
+  .podiumInvite .chevron {
+    width: 12px; height: 12px;
+    border-right: 2px solid var(--orange); border-bottom: 2px solid var(--orange);
+    transform: rotate(45deg);
+    animation: bob 1.4s ease-in-out infinite;
+  }
+  .podiumInvite span {
+    font-family: var(--font-display); font-weight: 800; font-size: 9.5px;
+    letter-spacing: 0.05em; text-transform: uppercase; color: var(--orange);
+  }
+
+  @keyframes bob {
+    0%, 100% { transform: translateY(0) rotate(45deg); }
+    50% { transform: translateY(3px) rotate(45deg); }
+  }
+
+  /* ---------------- start / result ---------------- */
+  .startWrap, .resultWrap {
+    position: relative; z-index: 2;
+    display: none;
+    flex-direction: column; align-items: center; gap: 8px;
+  }
+  .stage[data-state="intro"] .startWrap { display: flex; }
+  .stage[data-state="result"] .resultWrap { display: flex; }
+
+  /* intro card (player identity + Trilha code) — a solid panel so it stays
+     legible over the flowing cable background */
+  .introCard { width: 100%; }
+  .introCard .cardContent { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+
+  /* player nameplate: angular (matches the page's diagonal-cut HUD cards) */
+  .playerCard {
+    position: relative; display: flex; align-items: center; gap: 13px; width: 100%;
+    padding: 12px 16px;
+    clip-path: polygon(0 0, calc(100% - 13px) 0, 100% 13px, 100% 100%, 13px 100%, 0 calc(100% - 13px));
+    background: linear-gradient(155deg, #172a5c, #0b1636 88%);
+    box-shadow: 0 0 0 1px var(--blue), 0 10px 24px -10px rgba(0,0,0,0.6);
+  }
+  .pc-avatar {
+    flex: none; width: 42px; height: 42px;
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-display); font-weight: 900; font-size: 21px; color: #2a1500;
+    background: linear-gradient(160deg, #ffb454, var(--orange) 60%, var(--orange-dark));
+  }
+  .pc-info { flex: 1; min-width: 0; text-align: left; }
+  .pc-name { font-family: var(--font-display); font-weight: 900; font-size: 19px; color: var(--white); line-height: 1.05; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc-school { font-size: 11.5px; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .pc-school:empty { display: none; }
+  .pc-clear {
+    all: unset; cursor: pointer; flex: none;
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--ink-dimmer); padding: 5px 8px;
+  }
+  .pc-clear:hover { color: var(--white); }
+  .pc-clear:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .playerCard.master { box-shadow: 0 0 0 1px var(--ink-dim), 0 10px 24px -10px rgba(0,0,0,0.6); }
+  .playerCard.master .pc-avatar { background: linear-gradient(160deg, #b6c3bb, #6d80a8); color: #0a1430; }
+  .playAgainNote { font-size: 12px; color: var(--ink-dim); text-align: center; max-width: 300px; }
+
+  .codeEntry { display: flex; flex-direction: column; align-items: center; gap: 9px; }
+  .codeEntry-lbl { font-size: 12.5px; line-height: 1.4; color: var(--ink-dim); text-align: center; }
+  .codeEntry-row { display: flex; gap: 7px; }
+  .codeEntry input {
+    font-family: var(--font-mono); font-weight: 700; font-size: 14px;
+    letter-spacing: 0.14em; text-transform: uppercase; text-align: center;
+    padding: 9px 12px; border-radius: 6px; border: 1px solid rgba(247,148,30,0.5);
+    background: rgba(10,20,48,0.6); color: var(--white); width: 150px;
+  }
+  .codeEntry input::placeholder { color: var(--ink-dimmer); letter-spacing: 0.1em; }
+  .codeEntry input:focus-visible { outline: 2px solid var(--orange); box-shadow: 0 0 0 3px rgba(247,148,30,0.2); }
+  .codeEntry-note { font-size: 11px; min-height: 14px; color: var(--ink-dim); }
+  .codeEntry-note.err { color: var(--danger); }
+  .qualify-auto { font-size: 13px; color: var(--success); text-align: center; }
+  .qualify-auto b { color: var(--white); }
+
+  /* ---------------- match card (result) ---------------- */
+  .matchCard {
+    width: 100%; max-width: 380px;
+    clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px));
+    padding: 22px 26px;
+    transition: box-shadow 0.4s ease;
+  }
+  .matchCard.perfect { box-shadow: 0 0 0 1px var(--gold), 0 14px 30px rgba(0,0,0,0.45), 0 0 30px -8px rgba(232,185,35,0.7); }
+  .matchCard.perfect .cardGlow { background: radial-gradient(closest-side, rgba(232,185,35,0.35), transparent 72%); }
+  .matchCard .cardContent {
+    display: flex; flex-direction: column; align-items: center; gap: 11px;
+  }
+  .matchEyebrow {
+    font-family: var(--font-mono); font-weight: 700; font-size: 11px;
+    letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim);
+  }
+  .matchCard h2 {
+    font-family: var(--font-display); font-weight: 900; font-size: 23px;
+    margin: 0; letter-spacing: -0.01em;
+  }
+  .matchCard h2.perfect { color: var(--gold); }
+
+  .scoreDisplay { display: flex; align-items: baseline; gap: 6px; }
+  .scoreNum {
+    font-family: var(--font-mono); font-weight: 800; font-size: 48px; line-height: 1;
+    color: var(--white); font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 18px rgba(47,143,224,0.65);
+  }
+  .matchCard.perfect .scoreNum { color: var(--gold); text-shadow: 0 0 22px rgba(232,185,35,0.75); }
+  .scoreUnit {
+    font-family: var(--font-display); font-weight: 800; font-size: 13px;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-dim);
+  }
+
+  .pinTrack { display: flex; gap: 5px; }
+  .pin-led {
+    width: 16px; height: 16px; border-radius: 3px;
+    background: rgba(255,255,255,0.06);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12);
+  }
+  .pin-led.ok { background: var(--success); box-shadow: 0 0 7px 1px rgba(52,196,113,0.65); }
+  .pin-led.bad { background: var(--danger); box-shadow: 0 0 7px 1px rgba(239,83,80,0.55); }
+
+  .statChips { display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; }
+  .chip {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+    padding: 6px 12px; border-radius: 20px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(159,178,217,0.25);
+    color: var(--ink-dim);
+  }
+  .chip-bonus { color: var(--orange); border-color: rgba(247,148,30,0.4); background: rgba(247,148,30,0.08); }
+
+  .qualify {
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    width: 100%;
+  }
+  .qualify label {
+    font-family: var(--font-display); font-weight: 800; font-size: 10.5px;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-dim);
+  }
+  .qualifyRow { display: flex; gap: 8px; }
+  .qualify input {
+    font-family: var(--font-mono); font-weight: 700; font-size: 13px;
+    letter-spacing: 0.1em; text-transform: uppercase; text-align: center;
+    padding: 9px 12px; border-radius: 6px; border: 1px solid rgba(47,143,224,0.5);
+    background: rgba(10,20,48,0.6); color: var(--white);
+    width: 140px;
+  }
+  .qualify input::placeholder { text-transform: none; letter-spacing: normal; color: var(--ink-dimmer); }
+  .qualify input:focus-visible { outline: 2px solid var(--blue); box-shadow: 0 0 0 3px rgba(47,143,224,0.25); }
+  #qualifyAsk { display: flex; flex-direction: column; gap: 7px; align-items: center; width: 100%; }
+  #qualifyAsk > #nameInput { width: 100%; max-width: 288px; }
+
+  canvas#confetti {
+    position: fixed; inset: 0; z-index: 5; pointer-events: none;
+  }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+
+  @keyframes dropIn {
+    from { opacity: 0; transform: translateY(-14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (max-width: 980px) {
+    .stage { height: auto; min-height: 100vh; overflow: visible; }
+    html, body { overflow: auto; height: auto; }
+    .layout { flex-direction: column; gap: 22px; }
+    .colInfo { flex: none; width: 100%; max-width: 400px; }
+    .masthead { text-align: center; }
+  }
+
+  @media (max-width: 720px) {
+    .plug { padding: 24px 10px 14px; }
+    .channels { gap: 4px; }
+    .channel { width: 22px; }
+    .wire { width: 18px; height: 84px; }
+    .pin { width: 9px; height: 18px; }
+    .panel { width: 100%; max-width: 340px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .masthead, .plugWrap, .panel { animation: none; }
+    .wire .fill, .ball, .btn { transition: none; }
+    .podiumInvite .chevron { animation: none; }
+    .pedestal .avatar, .pedestal .block { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage" data-state="intro">
+  <div class="bgfx" aria-hidden="true">
+    <canvas id="bgArt"></canvas>
+  </div>
+
+
+  <div class="layout">
+    <div class="colInfo">
+      <header class="masthead">
+        <span class="kicker">Memorize. Conecte. Acerte!</span>
+        <h1>Desafio <span class="accent">RJ45</span></h1>
+        <p class="dek">Teste sua memória e seu conhecimento em cabeamento de redes.</p>
+      </header>
+
+      <div class="panels">
+        <section class="panel howto">
+          <div class="cardGlow" aria-hidden="true"></div>
+          <div class="cardContent">
+            <h2>Como jogar</h2>
+            <ol>
+              <li>
+                <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg></span>
+                <span class="txt"><b>Observe a sequência</b><span>Você terá alguns segundos para memorizar.</span></span>
+              </li>
+              <li>
+                <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="6" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/></svg></span>
+                <span class="txt"><b>Cubra e reproduza</b><span>Com o painel coberto, reproduza a ordem das cores.</span></span>
+              </li>
+              <li>
+                <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M5 3h14v4a7 7 0 01-14 0V3z"/><path d="M5 5H2v2a3 3 0 003 3M19 5h3v2a3 3 0 01-3 3"/></svg></span>
+                <span class="txt"><b>Acertou? É ponto!</b><span>Quanto mais rápido e preciso, melhor.</span></span>
+              </li>
+            </ol>
+          </div>
+        </section>
+
+      </div>
+
+      <div class="startWrap">
+        <section class="panel introCard">
+          <div class="cardGlow" aria-hidden="true"></div>
+          <div class="cardContent">
+            <div class="playerCard" id="playerBox" hidden>
+              <div class="pc-avatar" id="pcAvatar" aria-hidden="true"></div>
+              <div class="pc-info">
+                <div class="pc-name" id="playerName"></div>
+                <div class="pc-school" id="pcSchool"></div>
+              </div>
+              <button type="button" class="pc-clear" id="playerClear" aria-label="Trocar jogador" title="Trocar jogador">Trocar</button>
+            </div>
+            <div class="codeEntry" id="codeEntry">
+              <span class="codeEntry-lbl">Concluiu a Trilha Tech?<br>Informe seu código:</span>
+              <div class="codeEntry-row">
+                <input id="trilhaCode" maxlength="9" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters">
+                <button type="button" class="btn btn-orange" id="btnCode">Entrar</button>
+              </div>
+              <div class="codeEntry-note" id="codeNote"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="resultWrap" id="resultWrap">
+        <div class="matchCard" id="matchCard">
+          <div class="cardGlow" aria-hidden="true"></div>
+          <div class="cardContent">
+            <span class="matchEyebrow">Fim de rodada</span>
+            <h2 id="resultTitle">Resultado</h2>
+            <div class="scoreDisplay">
+              <span class="scoreNum" id="scoreNum">0</span>
+              <span class="scoreUnit">pts</span>
+            </div>
+            <div class="pinTrack" id="pinTrack" aria-hidden="true"></div>
+            <div class="statChips">
+              <span class="chip" id="chipCorrect">0/8 vias</span>
+              <span class="chip chip-bonus" id="chipBonus" hidden></span>
+            </div>
+            <div class="qualify" id="qualify" hidden>
+              <div class="qualify-ask" id="qualifyAsk">
+                <label for="nameInput">Seus dados para o ranking</label>
+                <input id="nameInput" maxlength="16" placeholder="Seu nome" autocomplete="off">
+                <div class="qualifyRow">
+                  <input id="schoolInput" maxlength="40" placeholder="Sua escola" autocomplete="off">
+                  <button type="button" class="btn btn-orange" id="btnSave">Salvar</button>
+                </div>
+              </div>
+              <div class="qualify-auto" id="qualifyAuto" hidden></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="colGame">
+      <div class="hud" id="hud" aria-live="polite">
+        <div class="ringWrap"><div class="ringTrack" id="ringTrack"></div><div class="ringLabel" id="ringLabel">0</div></div>
+        <div class="phaseLabel" id="phaseLabel">MEMORIZE!</div>
+      </div>
+
+      <main class="board">
+        <p id="cityDesc" class="sr-only">
+          Jogo de memória de um conector de rede RJ45 gigante com oito vias coloridas.
+          Primeiro a sequência de cores é revelada por alguns segundos; depois ela é
+          coberta e você deve escolher, na ordem certa, oito bolinhas coloridas
+          correspondentes para preencher as vias, dentro de um tempo limite. A ordem
+          alterna aleatoriamente entre os dois padrões reais de crimpagem de cabo de
+          rede, T568A e T568B.
+        </p>
+        <div class="plugWrap">
+          <div class="plug">
+            <div class="tab">RJ45</div>
+            <div class="channels" id="channels"></div>
+          </div>
+        </div>
+        <div class="tray" id="tray"></div>
+        <div class="actions" id="actions">
+          <button type="button" class="btn btn-orange" id="btnCheck">Conferir resposta</button>
+        </div>
+      </main>
+
+      <div class="startWrap">
+        <button type="button" class="btn btn-cta" id="btnStart">Aceitar o desafio</button>
+      </div>
+
+      <div class="resultWrap">
+        <button type="button" class="btn btn-cta" id="btnAgain">Jogar novamente</button>
+        <div class="playAgainNote" id="playAgainNote" hidden></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<canvas id="confetti" aria-hidden="true"></canvas>
+
+<script>
+(function () {
+  "use strict";
+
+  var COLORS = {
+    ow:  { label: "laranja e branco", fill: stripe("#f7941e") },
+    o:   { label: "laranja",          fill: "#f7941e" },
+    gw:  { label: "verde e branco",   fill: stripe("#3aa655") },
+    g:   { label: "verde",            fill: "#3aa655" },
+    bl:  { label: "azul",             fill: "#2f8fe0" },
+    blw: { label: "azul e branco",    fill: stripe("#2f8fe0") },
+    brw: { label: "marrom e branco",  fill: stripe("#8a5a3a") },
+    br:  { label: "marrom",           fill: "#8a5a3a" }
+  };
+  function stripe(hex) {
+    return "repeating-linear-gradient(45deg, " + hex + " 0 8px, #fdfaf3 8px 16px)";
+  }
+
+  var STANDARD_B = ["ow", "o", "gw", "bl", "blw", "g", "brw", "br"];
+  var STANDARD_A = ["gw", "g", "ow", "bl", "blw", "o", "brw", "br"];
+
+  var MEMORIZE_SECONDS = 6;
+  var ANSWER_SECONDS = 25;
+
+  // player identity brought over from the Trilha Tech via a code (kept in
+  // memory only, so a shared kiosk doesn't inherit the previous player).
+  var playerName = null;
+  var playerSchool = "";
+  var masterMode = false;     // free/practice mode via master code (no ranking)
+  var attemptsUsed = 0;       // rounds played by the current code-linked player
+  var MAX_ATTEMPTS = 2;
+
+  var stage = document.getElementById("stage");
+  var channelsEl = document.getElementById("channels");
+  var trayEl = document.getElementById("tray");
+  var ringTrack = document.getElementById("ringTrack");
+  var ringLabel = document.getElementById("ringLabel");
+  var phaseLabel = document.getElementById("phaseLabel");
+  var btnStart = document.getElementById("btnStart");
+  var btnCheck = document.getElementById("btnCheck");
+  var btnAgain = document.getElementById("btnAgain");
+  var btnSave = document.getElementById("btnSave");
+  var nameInput = document.getElementById("nameInput");
+  var qualify = document.getElementById("qualify");
+  var resultTitle = document.getElementById("resultTitle");
+  var matchCard = document.getElementById("matchCard");
+  var scoreNum = document.getElementById("scoreNum");
+  var pinTrack = document.getElementById("pinTrack");
+  var chipCorrect = document.getElementById("chipCorrect");
+  var chipBonus = document.getElementById("chipBonus");
+
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  var sequence = [];
+  var channels = [];
+  var balls = [];
+  var selectedBall = null;
+  var timerId = null;
+  var pendingScore = 0;
+
+  function setState(s) { stage.setAttribute("data-state", s); }
+
+  function buildChannels() {
+    channelsEl.innerHTML = "";
+    channels = [];
+    for (var i = 0; i < 8; i++) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "channel";
+      btn.dataset.index = i;
+      btn.innerHTML =
+        '<span class="pin" aria-hidden="true"></span>' +
+        '<span class="wire"><span class="fill"></span></span>' +
+        '<span class="idx">' + (i + 1) + '</span>';
+      btn.addEventListener("click", onChannelClick);
+      channelsEl.appendChild(btn);
+      channels.push({ el: btn, fillEl: btn.querySelector(".fill"), wireEl: btn.querySelector(".wire"), color: null });
+    }
+  }
+
+  function buildTray(order) {
+    trayEl.innerHTML = "";
+    balls = [];
+    order.forEach(function (key) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ball";
+      btn.dataset.color = key;
+      btn.setAttribute("aria-label", "Bolinha " + COLORS[key].label);
+      var fill = document.createElement("span");
+      fill.className = "fill";
+      fill.style.background = COLORS[key].fill;
+      btn.appendChild(fill);
+      btn.addEventListener("click", function () { onBallClick(btn, key); });
+      trayEl.appendChild(btn);
+      balls.push(btn);
+    });
+  }
+
+  function shuffled(arr) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function onBallClick(btn, key) {
+    if (btn.dataset.placed === "true") return;
+    if (selectedBall === btn) {
+      btn.classList.remove("selected");
+      selectedBall = null;
+      clearSelectableChannels();
+      return;
+    }
+    if (selectedBall) selectedBall.classList.remove("selected");
+    selectedBall = btn;
+    btn.classList.add("selected");
+    markSelectableChannels();
+  }
+
+  function markSelectableChannels() {
+    channels.forEach(function (c) {
+      if (!c.color) c.el.classList.add("selectable");
+    });
+  }
+  function clearSelectableChannels() {
+    channels.forEach(function (c) { c.el.classList.remove("selectable"); });
+  }
+
+  function onChannelClick(e) {
+    var idx = parseInt(e.currentTarget.dataset.index, 10);
+    var ch = channels[idx];
+    if (ch.color) {
+      var ball = balls.filter(function (b) { return b.dataset.color === ch.color && b.dataset.placed === "true" && b.dataset.slot == idx; })[0];
+      if (ball) { ball.dataset.placed = "false"; ball.dataset.slot = ""; }
+      ch.color = null;
+      ch.el.classList.remove("filled");
+      ch.el.classList.add("empty");
+      ch.fillEl.style.background = "";
+      updateCheckState();
+      return;
+    }
+    if (!selectedBall) return;
+    var key = selectedBall.dataset.color;
+    ch.color = key;
+    ch.fillEl.style.background = COLORS[key].fill;
+    ch.el.classList.remove("empty");
+    ch.el.classList.add("filled");
+    selectedBall.dataset.placed = "true";
+    selectedBall.dataset.slot = idx;
+    selectedBall.classList.remove("selected");
+    selectedBall = null;
+    clearSelectableChannels();
+    updateCheckState();
+  }
+
+  function updateCheckState() {
+    var allFilled = channels.every(function (c) { return c.color; });
+    btnCheck.disabled = false;
+    btnCheck.textContent = allFilled ? "Conferir resposta" : "Conferir (faltam " + channels.filter(function (c) { return !c.color; }).length + ")";
+  }
+
+  function setRing(pct, color) {
+    ringTrack.style.setProperty("--pct", pct);
+    ringTrack.style.setProperty("--ring-color", color);
+  }
+
+  function runTimer(totalSeconds, color, onTick, onDone) {
+    clearInterval(timerId);
+    var remaining = totalSeconds;
+    ringLabel.textContent = remaining;
+    setRing(1, color);
+    if (onTick) onTick(remaining);
+    timerId = setInterval(function () {
+      remaining -= 1;
+      ringLabel.textContent = Math.max(remaining, 0);
+      setRing(Math.max(remaining, 0) / totalSeconds, remaining <= 5 ? "var(--danger)" : color);
+      if (onTick) onTick(remaining);
+      if (remaining <= 0) {
+        clearInterval(timerId);
+        onDone();
+      }
+    }, 1000);
+  }
+
+  function canPlay() {
+    return masterMode || !playerName || attemptsUsed < MAX_ATTEMPTS;
+  }
+  function startRound() {
+    if (!canPlay()) { showAttemptsGate(); return; }
+    sequence = Math.random() < 0.5 ? STANDARD_A.slice() : STANDARD_B.slice();
+    buildChannels();
+    setState("memorize");
+    phaseLabel.textContent = "MEMORIZE!";
+    channels.forEach(function (c, i) {
+      c.color = sequence[i];
+      c.fillEl.style.background = COLORS[sequence[i]].fill;
+      c.el.classList.remove("covered", "empty", "filled", "correct", "wrong");
+      c.el.disabled = true;
+    });
+    runTimer(MEMORIZE_SECONDS, "var(--blue)", null, coverPhase);
+  }
+
+  function coverPhase() {
+    setState("cover");
+    phaseLabel.textContent = "COBRINDO...";
+    channels.forEach(function (c, i) {
+      var delay = reduceMotion ? 0 : i * 45;
+      setTimeout(function () { c.el.classList.add("covered"); }, delay);
+    });
+    var total = reduceMotion ? 250 : 900;
+    setTimeout(answerPhase, total);
+  }
+
+  function answerPhase() {
+    setState("answer");
+    phaseLabel.textContent = "SUA VEZ!";
+    channels.forEach(function (c) {
+      c.color = null;
+      c.el.classList.remove("covered");
+      c.el.classList.add("empty");
+      c.el.disabled = false;
+      c.fillEl.style.background = "";
+    });
+    buildTray(shuffled(sequence));
+    updateCheckState();
+    runTimer(ANSWER_SECONDS, "var(--orange)", null, function () { finishRound(false); });
+  }
+
+  function finishRound(onTime) {
+    clearInterval(timerId);
+    var remaining = parseInt(ringLabel.textContent, 10) || 0;
+    var correct = 0;
+    channels.forEach(function (c, i) {
+      var ok = c.color === sequence[i];
+      c.el.classList.toggle("correct", !!ok);
+      c.el.classList.toggle("wrong", !ok);
+      c.el.disabled = true;
+      if (!c.color) { c.fillEl.style.background = "rgba(239,83,80,0.35)"; }
+      if (ok) correct++;
+    });
+    var timeBonus = onTime && correct === 8 ? remaining * 5 : 0;
+    pendingScore = correct * 100 + timeBonus;
+    setState("result");
+
+    var isPerfect = correct === 8;
+    matchCard.classList.toggle("perfect", isPerfect);
+    resultTitle.classList.toggle("perfect", isPerfect);
+    resultTitle.textContent = isPerfect ? "PERFEITO!" : "Resultado";
+    if (isPerfect && !reduceMotion) burstConfetti();
+
+    pinTrack.innerHTML = "";
+    channels.forEach(function (c, i) {
+      var led = document.createElement("span");
+      led.className = "pin-led " + (c.color === sequence[i] ? "ok" : "bad");
+      pinTrack.appendChild(led);
+    });
+    chipCorrect.textContent = correct + "/8 vias";
+    if (timeBonus > 0) {
+      chipBonus.hidden = false;
+      chipBonus.textContent = "+" + timeBonus + " bônus";
+    } else {
+      chipBonus.hidden = true;
+    }
+    animateScore(pendingScore);
+
+    var qualifies = leaderboard.length < 3 || pendingScore > leaderboard[leaderboard.length - 1].score;
+    var qualifyAsk = document.getElementById("qualifyAsk");
+    var qualifyAuto = document.getElementById("qualifyAuto");
+
+    if (masterMode) {
+      // free/practice mode: nothing goes to the ranking
+      qualify.hidden = false;
+      qualifyAsk.hidden = true;
+      qualifyAuto.hidden = false;
+      qualifyAuto.innerHTML = 'Modo livre: esta pontuação não entra no ranking.';
+    } else if (playerName) {
+      // came from the Trilha: save automatically, no name prompt
+      attemptsUsed++;
+      if (pendingScore > 0) saveScore(playerName, playerSchool, pendingScore);
+      qualify.hidden = false;
+      qualifyAsk.hidden = true;
+      qualifyAuto.hidden = false;
+      var left = MAX_ATTEMPTS - attemptsUsed;
+      qualifyAuto.innerHTML = (pendingScore > 0 ? 'Pontuação salva, <b>' + escapeHtml(playerName) + '</b>! ' : '')
+        + (left > 0 ? 'Você ainda tem <b>' + left + '</b> tentativa' + (left > 1 ? 's' : '') + '.'
+                    : 'Suas <b>' + MAX_ATTEMPTS + '</b> tentativas acabaram.');
+    } else if (qualifies && pendingScore > 0) {
+      // walk-up that made the top 3: ask for name/school
+      qualify.hidden = false;
+      qualifyAsk.hidden = false;
+      qualifyAuto.hidden = true;
+      nameInput.value = "";
+    } else {
+      qualify.hidden = true;
+    }
+
+    updatePlayAgain();
+  }
+
+  function updatePlayAgain() {
+    var note = document.getElementById("playAgainNote");
+    if (!canPlay()) {
+      // exhausted: the button hands the kiosk over to the next player
+      btnAgain.disabled = false;
+      btnAgain.textContent = "Próximo jogador";
+      note.hidden = false;
+      note.textContent = "Suas " + MAX_ATTEMPTS + " tentativas acabaram. Obrigado por jogar!";
+    } else {
+      btnAgain.disabled = false;
+      btnAgain.textContent = "Jogar novamente";
+      note.hidden = true;
+    }
+  }
+
+  function playAgain() {
+    if (!canPlay()) { clearPlayer(); setState("intro"); return; }
+    startRound();
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  btnCheck.addEventListener("click", function () { finishRound(true); });
+
+  function animateScore(target) {
+    if (reduceMotion || target === 0) { scoreNum.textContent = target; return; }
+    var start = null;
+    var duration = 650;
+    function step(ts) {
+      if (!start) start = ts;
+      var p = Math.min(1, (ts - start) / duration);
+      var eased = 1 - Math.pow(1 - p, 3);
+      scoreNum.textContent = Math.round(target * eased);
+      if (p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  // shared server-side ranking (rendered on the public /ranking/ telão).
+  // Here we only keep the cached top list to decide if a score qualifies.
+  var leaderboard = [];
+  function renderLeaderboard() {}
+  function fetchLeaderboard() {
+    fetch("/api/rj45/leaderboard/")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.top) { leaderboard = d.top; renderLeaderboard(); } })
+      .catch(function () {});
+  }
+  function saveScore(name, school, score) {
+    name = (name || "Visitante").trim().slice(0, 16) || "Visitante";
+    fetch("/api/rj45/score/", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name, school: school || "", score: score })
+    }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.top) { leaderboard = d.top; renderLeaderboard(); } })
+      .catch(function () {});
+  }
+  btnSave.addEventListener("click", function () {
+    var schoolEl = document.getElementById("schoolInput");
+    saveScore(nameInput.value, schoolEl ? schoolEl.value : "", pendingScore);
+    qualify.hidden = true;
+  });
+
+  btnStart.addEventListener("click", startRound);
+  btnAgain.addEventListener("click", playAgain);
+
+  // ---------------- player identity via Trilha code ----------------
+  var playerBox = document.getElementById("playerBox");
+  var playerNameEl = document.getElementById("playerName");
+  var pcAvatar = document.getElementById("pcAvatar");
+  var pcSchool = document.getElementById("pcSchool");
+  var codeEntry = document.getElementById("codeEntry");
+  var trilhaCode = document.getElementById("trilhaCode");
+  var codeNote = document.getElementById("codeNote");
+  var btnCode = document.getElementById("btnCode");
+
+  function setPlayer(name, school) {
+    playerName = name;
+    playerSchool = school || "";
+    masterMode = false;
+    attemptsUsed = 0;
+    pcAvatar.textContent = (name.trim().charAt(0) || "?").toUpperCase();
+    playerNameEl.textContent = name;
+    pcSchool.textContent = school || "";
+    playerBox.classList.remove("master");
+    playerBox.hidden = false;
+    codeEntry.hidden = true;
+    updatePlayAgain();
+  }
+  function setMaster() {
+    playerName = null;
+    playerSchool = "";
+    masterMode = true;
+    attemptsUsed = 0;
+    pcAvatar.textContent = "L";
+    playerNameEl.textContent = "Modo livre";
+    pcSchool.textContent = "não conta no ranking";
+    playerBox.classList.add("master");
+    playerBox.hidden = false;
+    codeEntry.hidden = true;
+    updatePlayAgain();
+  }
+  function clearPlayer() {
+    playerName = null;
+    playerSchool = "";
+    masterMode = false;
+    attemptsUsed = 0;
+    playerBox.classList.remove("master");
+    playerBox.hidden = true;
+    codeEntry.hidden = false;
+    trilhaCode.value = "";
+    codeNote.textContent = "";
+    codeNote.className = "codeEntry-note";
+    updatePlayAgain();
+  }
+  function lookupCode() {
+    var code = trilhaCode.value.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+    if (code.length < 8) { codeNote.textContent = "Digite o código completo (8 caracteres)."; codeNote.className = "codeEntry-note err"; return; }
+    btnCode.disabled = true; codeNote.textContent = "Verificando..."; codeNote.className = "codeEntry-note";
+    fetch("/api/trilha/lookup/" + encodeURIComponent(code) + "/")
+      .then(function (r) { return r.ok ? r.json() : (r.status === 404 ? { found: false } : null); })
+      .then(function (d) {
+        btnCode.disabled = false;
+        codeNote.textContent = ""; codeNote.className = "codeEntry-note";
+        if (d && d.master) { setMaster(); }
+        else if (d && d.found) { setPlayer(d.name, d.school); }
+        else { codeNote.textContent = "Código não encontrado. Confira e tente de novo."; codeNote.className = "codeEntry-note err"; }
+      })
+      .catch(function () { btnCode.disabled = false; codeNote.textContent = "Não consegui verificar agora. Tente de novo."; codeNote.className = "codeEntry-note err"; });
+  }
+  btnCode.addEventListener("click", lookupCode);
+  trilhaCode.addEventListener("keydown", function (e) { if (e.key === "Enter") lookupCode(); });
+  document.getElementById("playerClear").addEventListener("click", clearPlayer);
+
+  // ---------------- confetti ----------------
+  var confettiCanvas = document.getElementById("confetti");
+  var cctx = confettiCanvas.getContext("2d");
+  function burstConfetti() {
+    confettiCanvas.width = window.innerWidth;
+    confettiCanvas.height = window.innerHeight;
+    var colors = ["#f7941e", "#2f8fe0", "#3aa655", "#e8b923", "#fdfaf3"];
+    var particles = [];
+    for (var i = 0; i < 90; i++) {
+      particles.push({
+        x: confettiCanvas.width / 2 + (Math.random() - 0.5) * 200,
+        y: confettiCanvas.height * 0.35,
+        vx: (Math.random() - 0.5) * 8,
+        vy: Math.random() * -6 - 2,
+        size: Math.random() * 6 + 4,
+        color: colors[i % colors.length],
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 0.3
+      });
+    }
+    var start = null;
+    function tick(ts) {
+      if (!start) start = ts;
+      var elapsed = ts - start;
+      cctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      particles.forEach(function (p) {
+        p.vy += 0.22;
+        p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+        cctx.save();
+        cctx.translate(p.x, p.y);
+        cctx.rotate(p.rot);
+        cctx.fillStyle = p.color;
+        cctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+        cctx.restore();
+      });
+      if (elapsed < 2400) requestAnimationFrame(tick);
+      else cctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // ---------------- background art: flowing signal strands → RJ45 ----------------
+  // Not a literal twisted cable (that read as a tangle) — a designed piece:
+  // eight smoothly-flowing color strands (the wire colors) that fan apart in
+  // the open then gather into a soft, filled RJ45 silhouette, with a glow.
+  (function () {
+    var canvas = document.getElementById("bgArt");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+
+    // 8 strands = 4 pairs (solid + lighter mate), grouped by hue
+    var STRANDS = ["#2f8fe0", "#8fc4f2", "#f7941e", "#f9b871",
+                   "#3aa655", "#7cc793", "#8a5a3a", "#b08a6a"];
+    var SAMPLES = 200;
+    var SPACING = 8.5;
+
+    function bez(t, p) {
+      var mt = 1 - t;
+      return {
+        x: mt*mt*mt*p[0].x + 3*mt*mt*t*p[1].x + 3*mt*t*t*p[2].x + t*t*t*p[3].x,
+        y: mt*mt*mt*p[0].y + 3*mt*mt*t*p[1].y + 3*mt*t*t*p[2].y + t*t*t*p[3].y
+      };
+    }
+    function bezTan(t, p) {
+      var mt = 1 - t;
+      var x = 3*mt*mt*(p[1].x-p[0].x) + 6*mt*t*(p[2].x-p[1].x) + 3*t*t*(p[3].x-p[2].x);
+      var y = 3*mt*mt*(p[1].y-p[0].y) + 6*mt*t*(p[2].y-p[1].y) + 3*t*t*(p[3].y-p[2].y);
+      var len = Math.hypot(x, y) || 1;
+      return { x: x/len, y: y/len };
+    }
+    function roundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    // strand k gathers tight at both ends, fans open through the middle
+    function strandOffset(k, t) {
+      var base = (k - 3.5) * SPACING;
+      var fan = 0.35 + Math.sin(Math.PI * t) * 1.15;
+      return base * fan;
+    }
+
+    function drawStrand(p, k) {
+      ctx.beginPath();
+      for (var i = 0; i <= SAMPLES; i++) {
+        var t = i / SAMPLES;
+        var c = bez(t, p);
+        var tan = bezTan(t, p);
+        var perp = { x: -tan.y, y: tan.x };
+        var off = strandOffset(k, t);
+        var x = c.x + perp.x * off;
+        var y = c.y + perp.y * off;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = STRANDS[k];
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.shadowColor = STRANDS[k];
+      ctx.shadowBlur = 9;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+
+    // realistic RJ45 side profile: boot + clear housing + latch clip,
+    // with the 8 coloured conductors seated into gold contacts at the front
+    function drawConnector(x, y, angle) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      var edge = "rgba(214,230,248,0.62)";
+
+      // strain-relief boot (ribbed sleeve where the cable enters, left side)
+      ctx.beginPath();
+      ctx.moveTo(-52, -30);
+      ctx.lineTo(-98, -23);
+      ctx.quadraticCurveTo(-108, 0, -98, 23);
+      ctx.lineTo(-52, 30);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(150,178,220,0.16)";
+      ctx.fill();
+      ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.stroke();
+      ctx.lineWidth = 1.4;
+      [-66, -80].forEach(function (rx) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -26); ctx.quadraticCurveTo(rx - 5, 0, rx, 26);
+        ctx.stroke();
+      });
+
+      // clear plastic housing
+      var g = ctx.createLinearGradient(0, -34, 0, 34);
+      g.addColorStop(0, "rgba(200,222,247,0.22)");
+      g.addColorStop(1, "rgba(120,150,200,0.10)");
+      roundRect(-52, -34, 140, 68, 6);
+      ctx.fillStyle = g; ctx.fill();
+
+      // 8 coloured conductors running inside, seated to the front
+      ctx.lineWidth = 3.4;
+      for (var i = 0; i < 8; i++) {
+        var wy = -23 + i * (46 / 7);
+        ctx.beginPath();
+        ctx.moveTo(-72, wy * 0.5);   // gathered as they leave the boot
+        ctx.lineTo(-30, wy);
+        ctx.lineTo(74, wy);          // laid out straight to the contacts
+        ctx.strokeStyle = STRANDS[i];
+        ctx.stroke();
+      }
+
+      // gold contact tips at the very front
+      ctx.fillStyle = "rgba(232,185,35,0.85)";
+      for (var j = 0; j < 8; j++) {
+        var gy = -23 + j * (46 / 7);
+        roundRect(74, gy - 2.6, 16, 5.2, 2);
+        ctx.fill();
+      }
+
+      // housing outline (over the conductors, for a crisp clear-plastic edge)
+      roundRect(-52, -34, 140, 68, 6);
+      ctx.strokeStyle = edge; ctx.lineWidth = 2.4; ctx.stroke();
+
+      // the signature latch clip on top (hinged at front, free tip toward cable)
+      ctx.beginPath();
+      ctx.moveTo(58, -34);
+      ctx.lineTo(62, -52);
+      ctx.lineTo(-30, -58);
+      ctx.lineTo(-40, -51);
+      ctx.lineTo(-30, -45);
+      ctx.lineTo(50, -40);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(198,220,246,0.20)";
+      ctx.fill();
+      ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.stroke();
+      // little grip ridges on the clip
+      ctx.lineWidth = 1.3;
+      [-16, -6, 4].forEach(function (gx) {
+        ctx.beginPath();
+        ctx.moveTo(gx, -55); ctx.lineTo(gx + 3, -47);
+        ctx.stroke();
+      });
+
+      ctx.restore();
+    }
+
+    function draw() {
+      var dpr = window.devicePixelRatio || 1;
+      var w = window.innerWidth, h = window.innerHeight;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      // gentle flow across the lower band, gathering into a connector at right
+      var P = [
+        { x: -0.08 * w, y: 0.64 * h },
+        { x: 0.30 * w, y: 0.52 * h },
+        { x: 0.58 * w, y: 0.80 * h },
+        { x: 0.84 * w, y: 0.64 * h }
+      ];
+
+      for (var k = 0; k < STRANDS.length; k++) drawStrand(P, k);
+
+      var end = bez(1, P);
+      var tan = bezTan(1, P);
+      drawConnector(end.x, end.y, Math.atan2(tan.y, tan.x));
+    }
+
+    draw();
+    var raf;
+    window.addEventListener("resize", function () {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(draw);
+    });
+  })();
+
+  buildChannels();
+  renderLeaderboard();
+  fetchLeaderboard();
+  setInterval(fetchLeaderboard, 20000);
+})();
+</script>
+</body>
+</html>

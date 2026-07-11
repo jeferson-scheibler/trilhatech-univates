@@ -1,0 +1,1744 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trilha Tech · Mapa de Desafios</title>
+<!--
+  Interactive campus map for the Feira de Cursos "scavenger hunt":
+  the OFFICIAL campus map image is the base layer (faithful by definition);
+  markers are positioned over it in percentage coords so they scale with the
+  image. Clicking a marker opens a sheet that (1) asks for the plaque code the
+  visitor can only get by physically reaching the QR/plaque, then (2) unlocks
+  that point's mini-challenge (logic / tech). Progress is saved per device in
+  localStorage. A QR can deep-link to a point via /desafios/?p=<id>.
+
+  Shares the RJ45 page's HUD visual language (navy ground, orange+blue accents,
+  diagonal-cut cards) so the two pages feel like one product.
+
+  CALIBRATION: open /desafios/?calibrate=1 and click anywhere on the map — it
+  copies the exact "x%, y%" to the clipboard and shows it, to place markers
+  precisely on the real map file.
+-->
+<style>
+  :root {
+    --navy-deep: #0a1430;
+    --navy: #10214a;
+    --navy-2: #16295e;
+    --navy-3: #1c3272;
+    --orange: #f7941e;
+    --orange-dark: #c96f0a;
+    --blue: #2f8fe0;
+    --blue-dark: #1c6bb8;
+    --gold: #e8b923;
+    --white: #fdfaf3;
+    --ink-dim: #9fb2d9;
+    --ink-dimmer: #6d80a8;
+    --success: #34c471;
+    --danger: #ef5350;
+    --font-display: -apple-system, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+    --font-body: -apple-system, "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+
+  /* dark themed scrollbars (match the UI, no default OS bars) */
+  * { scrollbar-width: thin; scrollbar-color: rgba(159,178,217,0.45) rgba(255,255,255,0.04); }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-track { background: rgba(255,255,255,0.04); border-radius: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(159,178,217,0.4); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(159,178,217,0.62); background-clip: padding-box; }
+
+  /* kill the ugly number spinner on the guess input */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+
+  html, body {
+    margin: 0; min-height: 100%;
+    background:
+      radial-gradient(circle at 10% 12%, rgba(47,143,224,0.16), transparent 42%),
+      radial-gradient(circle at 92% 88%, rgba(247,148,30,0.12), transparent 44%),
+      var(--navy-deep);
+    color: var(--white);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 26px 24px 60px; }
+
+  /* header */
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
+  .brand .kicker {
+    display: inline-block; position: relative;
+    font-family: var(--font-display); font-weight: 800; font-size: 11px;
+    letter-spacing: 0.06em; text-transform: uppercase; color: #2a1500;
+    background: var(--orange); padding: 6px 14px; border-radius: 3px;
+    transform: rotate(-2deg); margin-bottom: 10px;
+    box-shadow: 0 3px 0 rgba(159,71,0,0.45), 0 8px 14px rgba(0,0,0,0.35);
+  }
+  .brand h1 {
+    margin: 0; font-family: var(--font-display); font-weight: 900;
+    font-size: clamp(28px, 4vw, 44px); line-height: 1;
+    text-shadow: 0 3px 0 rgba(0,0,0,0.35);
+  }
+  .brand h1 .accent {
+    position: relative; display: inline-block; padding: 0 7px; z-index: 1;
+  }
+  .brand h1 .accent::before {
+    content: ""; position: absolute; left: -3px; right: -3px; top: 12%; bottom: 8%;
+    background: var(--blue); border-radius: 2px 10px 3px 8px; transform: rotate(-1.4deg); z-index: -1;
+  }
+  .brand p { margin: 8px 0 0; font-size: 14px; color: var(--ink-dim); max-width: 460px; }
+
+  /* progress */
+  .progress {
+    position: relative; overflow: hidden;
+    background: linear-gradient(165deg, #16295e, #0a1430 85%);
+    border: 1px solid rgba(159,178,217,0.22);
+    box-shadow: 0 0 0 1px var(--blue), 0 12px 26px rgba(0,0,0,0.4);
+    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+    padding: 15px 20px 14px; min-width: 250px;
+  }
+  .prog-top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+  .prog-lbl { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-dim); }
+  .prog-count { font-family: var(--font-mono); font-weight: 800; font-size: 20px; color: var(--ink-dim); font-variant-numeric: tabular-nums; line-height: 1; }
+  .prog-count b { color: var(--gold); font-size: 27px; }
+  .prog-sep { color: var(--ink-dimmer); margin: 0 3px; }
+  .prog-seg { display: flex; gap: 4px; }
+  .prog-seg i {
+    flex: 1; height: 9px; border-radius: 3px;
+    background: rgba(255,255,255,0.08);
+    box-shadow: inset 0 0 0 1px rgba(159,178,217,0.08);
+    transition: background 0.4s ease, box-shadow 0.4s ease;
+  }
+  .prog-seg i.on {
+    background: linear-gradient(90deg, var(--blue), var(--success));
+    box-shadow: 0 0 9px -1px rgba(52,196,113,0.75);
+  }
+  .prog-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 11px; }
+  #pgPct { font-family: var(--font-mono); font-size: 12px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+  #pgPct.done { color: var(--success); font-weight: 700; }
+  .prog-foot button {
+    all: unset; cursor: pointer; font-family: var(--font-mono); font-size: 11px;
+    color: var(--ink-dimmer); text-decoration: underline;
+  }
+  .prog-foot button:hover { color: var(--ink-dim); }
+
+  /* map */
+  .mapcard {
+    position: relative;
+    border: 1px solid rgba(159,178,217,0.22);
+    border-radius: 14px; overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(47,143,224,0.5), 0 20px 50px rgba(0,0,0,0.5);
+    background: #cfe0d0;
+  }
+  .mapstage { position: relative; width: 100%; }
+  .mapstage img { display: block; width: 100%; height: auto; }
+  /* fallback shown when the official map image isn't in place yet */
+  .mapfallback {
+    display: none;
+    aspect-ratio: 2543 / 1268; align-items: center; justify-content: center; text-align: center;
+    background:
+      repeating-linear-gradient(45deg, rgba(255,255,255,0.03) 0 14px, transparent 14px 28px),
+      linear-gradient(160deg, #16295e, #0a1430);
+    color: var(--ink-dim); padding: 30px; font-size: 14px; line-height: 1.6;
+  }
+  .mapstage.noimg .mapfallback { display: flex; }
+  .mapstage.noimg img { display: none; }
+  .mapfallback code { font-family: var(--font-mono); color: var(--gold); }
+
+  /* markers */
+  .mk {
+    all: unset; cursor: pointer; position: absolute;
+    transform: translate(-50%, -50%);
+    width: 34px; height: 34px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-display); font-weight: 800; font-size: 14px;
+    color: var(--white);
+    background: var(--blue);
+    border: 2.5px solid #fff;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.45);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    z-index: 3;
+  }
+  .mk::after {
+    content: ""; position: absolute; inset: -8px; border-radius: 50%;
+    border: 2px solid var(--blue); opacity: 0.5;
+    animation: ping 2.4s ease-out infinite;
+  }
+  .mk.parking { background: var(--orange); }
+  .mk.parking::after { border-color: var(--orange); }
+  .mk.jacare { background: linear-gradient(160deg, #4cbf6a, #2f8f4e); font-size: 18px; }
+  .mk.jacare::after { border-color: #3aa655; }
+  .mk:hover { transform: translate(-50%, -50%) scale(1.18); box-shadow: 0 6px 16px rgba(0,0,0,0.55); z-index: 5; }
+  .mk:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+  .mk.solved { background: var(--success); }
+  .mk.solved::after { display: none; }
+  .mk.solved .chk { font-size: 16px; }
+  @keyframes ping { 0% { transform: scale(0.8); opacity: 0.55; } 100% { transform: scale(1.7); opacity: 0; } }
+
+  /* final "boss" challenge marker: gold trophy, locked until the trail is done */
+  .mk.final {
+    width: 44px; height: 44px; font-size: 19px;
+    background: linear-gradient(160deg, #ffe27a, var(--gold) 72%);
+    color: #3a2600; border-color: #fff;
+    box-shadow: 0 0 0 3px rgba(232,185,35,0.35), 0 6px 16px rgba(0,0,0,0.5);
+    z-index: 6;
+  }
+  .mk.final::after { border-color: var(--gold); animation-duration: 1.8s; }
+  .mk.final:hover { transform: translate(-50%, -50%) scale(1.14); }
+  .mk.final.locked {
+    background: #46536f; color: #b4bfd4; border-color: #cdd6e6;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.45);
+    font-size: 15px;
+  }
+  .mk.final.locked::after { display: none; }
+  .mk.final.solved {
+    background: linear-gradient(160deg, #ffe27a, var(--gold) 72%);
+    color: #3a2600;
+  }
+  /* network icon inside the final marker */
+  .mk .neticon { width: 22px; height: 22px; display: block; }
+  .mk.final .neticon { color: #3a2600; }
+  .mk.final.locked .neticon { color: #d3dbea; }
+  /* rotating dashed halo: makes the unlocked boss point feel "alive" */
+  .mk.final:not(.locked)::before {
+    content: ""; position: absolute; inset: -7px; border-radius: 50%;
+    border: 2px dashed rgba(232,185,35,0.75);
+    animation: spin 7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* small status badge (lock / done) on the corner of the final marker */
+  .mkbadge {
+    position: absolute; right: -5px; bottom: -5px;
+    width: 19px; height: 19px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; line-height: 1;
+    border: 2px solid var(--navy-deep);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.5);
+    z-index: 2;
+  }
+  .mkbadge.lock { background: #46536f; color: #fff; }
+  .mkbadge.ok { background: var(--success); color: #fff; font-size: 11px; }
+
+  /* calibration readout */
+  .calib {
+    display: none; position: fixed; left: 14px; bottom: 14px; z-index: 40;
+    background: #000; color: var(--gold); font-family: var(--font-mono); font-size: 13px;
+    padding: 8px 12px; border-radius: 6px; border: 1px solid var(--gold);
+  }
+  body.calibrate .calib { display: block; }
+  body.calibrate .mapstage { cursor: crosshair; }
+
+  /* sheet / modal */
+  .backdrop {
+    position: fixed; inset: 0; z-index: 30; background: rgba(5,10,22,0.7);
+    backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .backdrop.open { display: flex; }
+  .sheet {
+    width: 100%; max-width: 440px;
+    max-height: 90vh; overflow-y: auto;
+    background: linear-gradient(165deg, #16295e, #0a1430 85%);
+    border: 1px solid rgba(159,178,217,0.22);
+    box-shadow: 0 0 0 1px var(--blue), 0 24px 60px rgba(0,0,0,0.6);
+    clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px));
+    padding: 24px 26px 26px; position: relative;
+    animation: pop 0.22s cubic-bezier(.2,.9,.3,1.2) both;
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+  .sheet .close {
+    all: unset; cursor: pointer; position: absolute; top: 14px; right: 18px;
+    font-size: 22px; line-height: 1; color: var(--ink-dim);
+  }
+  .sheet .close:hover { color: var(--white); }
+  .sheet .eyebrow { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--blue); }
+  .sheet h2 { margin: 6px 0 4px; font-family: var(--font-display); font-weight: 900; font-size: 22px; }
+  .sheet .sub { font-size: 12.5px; color: var(--ink-dim); margin: 0 0 18px; }
+
+  .field { display: flex; flex-direction: column; gap: 7px; }
+  .field label { font-family: var(--font-display); font-weight: 800; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-dim); }
+  .field .row { display: flex; gap: 8px; }
+  .field input {
+    flex: 1; font-family: var(--font-mono); font-weight: 700; font-size: 15px;
+    letter-spacing: 0.14em; text-transform: uppercase; text-align: center;
+    padding: 12px; border-radius: 7px; border: 1px solid rgba(47,143,224,0.5);
+    background: rgba(10,20,48,0.6); color: var(--white);
+  }
+  .field input::placeholder { letter-spacing: normal; text-transform: none; color: var(--ink-dimmer); }
+  .field input:focus-visible { outline: 2px solid var(--blue); box-shadow: 0 0 0 3px rgba(47,143,224,0.25); }
+  .field.bad input { border-color: var(--danger); animation: shake 0.3s; }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+
+  .btn {
+    all: unset; cursor: pointer; position: relative; text-align: center;
+    font-family: var(--font-display); font-weight: 800; font-size: 14px; letter-spacing: 0.03em;
+    padding: 12px 22px;
+    clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% 100%, 11px 100%, 0 calc(100% - 11px));
+    transition: transform 0.1s ease, filter 0.2s ease;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:active { transform: scale(0.96); }
+  .btn:focus-visible { outline: 2px solid var(--white); outline-offset: 3px; }
+  .btn-orange { background: linear-gradient(165deg, #ffb454, var(--orange) 55%, var(--orange-dark)); color: #2a1500; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2), 0 10px 20px -10px rgba(247,148,30,0.8); }
+  .btn-blue { background: linear-gradient(165deg, #74bdef, var(--blue) 55%, var(--blue-dark)); color: #051a30; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2), 0 10px 20px -10px rgba(47,143,224,0.8); }
+  .btn-block { display: block; width: 100%; margin-top: 16px; }
+
+  .note { margin-top: 12px; font-size: 12px; text-align: center; min-height: 16px; }
+  .note.err { color: var(--danger); }
+  .note.ok { color: var(--success); }
+
+  /* challenge step */
+  .challenge { display: none; }
+  .challenge.on { display: block; }
+  .gate.hidden { display: none; }
+  .qtext { font-size: 15px; line-height: 1.5; margin: 0 0 16px; }
+  .qtext .mono { font-family: var(--font-mono); color: var(--gold); background: rgba(232,185,35,0.1); padding: 2px 6px; }
+  .choices { display: flex; flex-direction: column; gap: 8px; }
+  .choice {
+    all: unset; cursor: pointer; padding: 11px 14px;
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+    border: 1px solid rgba(159,178,217,0.28); background: rgba(255,255,255,0.03);
+    font-size: 13.5px; transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .choice:hover { border-color: var(--blue); background: rgba(47,143,224,0.08); }
+  .choice:focus-visible { outline: 2px solid var(--gold); }
+  .choice.correct { border-color: var(--success); background: rgba(52,196,113,0.12); }
+  .choice.wrong { border-color: var(--danger); background: rgba(239,83,80,0.1); }
+
+  /* answer card: same diagonal-cut HUD language as the rest of the site,
+     not a generic rounded "success alert" box */
+  .explain {
+    position: relative; margin-top: 14px; padding: 13px 15px;
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+    background: linear-gradient(155deg, #16295e, #0a1430 88%);
+    box-shadow: 0 0 0 1px var(--success), 0 10px 22px -10px rgba(0,0,0,0.5);
+    display: none;
+  }
+  .explain.on { display: block; }
+  .explain-eyebrow {
+    display: block; font-family: var(--font-mono); font-weight: 700; font-size: 10px;
+    letter-spacing: 0.14em; text-transform: uppercase; color: var(--success); margin-bottom: 6px;
+  }
+  .explain-body { font-size: 12.5px; line-height: 1.55; color: var(--ink-dim); }
+  .explain-body b { color: var(--white); }
+
+  .solvedTag {
+    display: inline-flex; align-items: center; gap: 6px; margin-top: 6px;
+    padding: 5px 10px 5px 8px;
+    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+    background: rgba(52,196,113,0.12); box-shadow: 0 0 0 1px rgba(52,196,113,0.4);
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--success);
+  }
+  .solvedTag svg { width: 12px; height: 12px; flex: none; }
+
+  .footer { margin-top: 18px; font-size: 12px; color: var(--ink-dimmer); text-align: center; }
+  .footer a { color: var(--blue); }
+
+  /* ---------- interactive challenge games ---------- */
+  .gamearea { display: none; margin-bottom: 14px; }
+  .gamearea.on { display: block; }
+
+  /* pick: cards grid */
+  .pickgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pickcard {
+    all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: 16px 10px; border-radius: 12px;
+    border: 1px solid rgba(159,178,217,0.28); background: rgba(255,255,255,0.03);
+    transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    text-align: center;
+  }
+  .pickcard:hover { transform: translateY(-2px); border-color: var(--blue); background: rgba(47,143,224,0.08); }
+  .pickcard:focus-visible { outline: 2px solid var(--gold); }
+  .pickcard .ic { display: flex; align-items: center; justify-content: center; height: 62px; color: #bcd6f2; }
+  .pickcard .ic svg { width: 34px; height: 34px; }
+  .pickcard .ic img { max-width: 62px; max-height: 62px; object-fit: contain; }
+  .pickcard:hover .ic { color: var(--blue); }
+  .pickcard.correct .ic { color: var(--success); }
+  .pickcard .lb { font-size: 12.5px; font-weight: 700; color: var(--white); }
+  .pickcard.correct { border-color: var(--success); background: rgba(52,196,113,0.14); }
+  .pickcard.wrong { border-color: var(--danger); background: rgba(239,83,80,0.12); }
+
+  /* order: bank + line of color chips */
+  .orderline {
+    display: flex; flex-wrap: wrap; gap: 6px; min-height: 44px;
+    padding: 8px; border-radius: 10px; margin-bottom: 10px;
+    border: 1px dashed rgba(159,178,217,0.35); background: rgba(10,20,48,0.4);
+  }
+  .orderline:empty::before { content: "toque nas cores na ordem certa ↓"; color: var(--ink-dimmer); font-size: 11.5px; align-self: center; }
+  .orderbank { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 10px 6px 6px; border-radius: 20px;
+    border: 1px solid rgba(159,178,217,0.3); background: rgba(255,255,255,0.05);
+    font-size: 11.5px; font-weight: 700; color: var(--white);
+    transition: transform 0.1s ease, opacity 0.15s ease;
+  }
+  .chip:hover { transform: translateY(-1px); border-color: var(--blue); }
+  .chip:focus-visible { outline: 2px solid var(--gold); }
+  .chip .sw { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25); flex: none; }
+  .chip .idx { font-family: var(--font-mono); color: var(--gold); }
+  .orderline .chip { background: rgba(47,143,224,0.12); }
+  .gamearea.bad .orderline { border-color: var(--danger); animation: shake 0.3s; }
+
+  /* binary: bit toggles */
+  .bits { display: flex; gap: 8px; justify-content: center; }
+  .bit {
+    all: unset; cursor: pointer; width: 46px; height: 58px; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    border: 1px solid rgba(159,178,217,0.3); background: rgba(10,20,48,0.5);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .bit:focus-visible { outline: 2px solid var(--gold); }
+  .bit .b { font-family: var(--font-mono); font-weight: 800; font-size: 22px; color: var(--ink-dimmer); }
+  .bit .p { font-family: var(--font-mono); font-size: 9.5px; color: var(--ink-dimmer); }
+  .bit.on { background: linear-gradient(160deg, #2f8fe0, #1c6bb8); border-color: var(--blue); }
+  .bit.on .b, .bit.on .p { color: #fff; }
+  .binreadout { text-align: center; margin-top: 12px; font-family: var(--font-mono); font-size: 13px; color: var(--ink-dim); }
+  .binreadout b { color: var(--gold); font-size: 18px; }
+
+  /* simon: colored signal pads */
+  .simon { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 240px; margin: 0 auto; }
+  .pad {
+    all: unset; cursor: pointer; height: 70px; border-radius: 12px;
+    opacity: 0.5; transition: opacity 0.12s ease, transform 0.1s ease, box-shadow 0.12s ease;
+  }
+  .pad:focus-visible { outline: 3px solid var(--white); outline-offset: 2px; }
+  .pad.p0 { background: #2f8fe0; }
+  .pad.p1 { background: #f7941e; }
+  .pad.p2 { background: #3aa655; }
+  .pad.p3 { background: #e8b923; }
+  .pad.lit { opacity: 1; transform: scale(1.04); box-shadow: 0 0 22px 2px currentColor; }
+  .simon.playing .pad { cursor: default; }
+  .simonctrls { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+
+  /* gates */
+  .gates { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .gaterow { display: flex; align-items: center; gap: 14px; }
+  .sw {
+    all: unset; cursor: pointer; width: 52px; height: 62px; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border: 1px solid rgba(159,178,217,0.3); background: rgba(10,20,48,0.5);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .sw:focus-visible { outline: 2px solid var(--gold); }
+  .sw .swst { font-family: var(--font-mono); font-weight: 800; font-size: 22px; color: var(--ink-dimmer); }
+  .sw .swlb { font-family: var(--font-mono); font-size: 11px; color: var(--ink-dimmer); }
+  .sw.on { background: linear-gradient(160deg, #2f8fe0, #1c6bb8); border-color: var(--blue); }
+  .sw.on .swst, .sw.on .swlb { color: #fff; }
+  .gatebox {
+    font-family: var(--font-display); font-weight: 800; font-size: 15px; letter-spacing: 0.05em;
+    padding: 12px 14px; border-radius: 8px; color: var(--white);
+    border: 1px solid rgba(159,178,217,0.35); background: rgba(255,255,255,0.05);
+  }
+  .lamp { color: #5a6a86; transition: color 0.2s ease; }
+  .lamp svg { width: 44px; height: 44px; }
+  .lamp.on { color: var(--gold); filter: drop-shadow(0 0 10px rgba(232,185,35,0.8)); }
+  .gatehint { font-size: 12px; color: var(--ink-dim); }
+
+  /* robot */
+  .robotgrid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+    max-width: 240px; margin: 0 auto 10px;
+  }
+  .rcell {
+    position: relative; aspect-ratio: 1; border-radius: 6px;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(159,178,217,0.14);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rcell.wall { background: repeating-linear-gradient(45deg, rgba(239,83,80,0.35) 0 5px, rgba(239,83,80,0.15) 5px 10px); border-color: rgba(239,83,80,0.4); }
+  .rcell .flag { color: var(--success); font-size: 18px; }
+  .robot { font-size: 18px; color: var(--blue); filter: drop-shadow(0 0 6px rgba(47,143,224,0.8)); transition: none; }
+  .robotqueue {
+    min-height: 26px; text-align: center; font-size: 17px; color: var(--white);
+    letter-spacing: 0.12em; padding: 5px; border-radius: 8px;
+    background: rgba(10,20,48,0.4); border: 1px dashed rgba(159,178,217,0.3); margin-bottom: 10px;
+  }
+  .robotqueue:not(:empty) { color: var(--white); }
+  .robotpad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-width: 240px; margin: 0 auto; }
+  .rbtn {
+    all: unset; cursor: pointer; text-align: center; padding: 10px 0; border-radius: 8px;
+    font-size: 18px; color: var(--white);
+    border: 1px solid rgba(159,178,217,0.3); background: rgba(255,255,255,0.05);
+  }
+  .rbtn:hover { border-color: var(--blue); background: rgba(47,143,224,0.1); }
+  .rbtn:focus-visible { outline: 2px solid var(--gold); }
+  .robotctrls { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; }
+  .rbtn-clr { all: unset; cursor: pointer; font-family: var(--font-mono); font-size: 12px; color: var(--ink-dimmer); text-decoration: underline; }
+  .rbtn-clr:hover { color: var(--ink-dim); }
+
+  /* guess */
+  .guess { display: flex; flex-direction: column; gap: 10px; }
+  .guessrange { font-size: 14px; color: var(--ink-dim); text-align: center; }
+  .guessrange b { color: var(--gold); font-family: var(--font-mono); }
+  .guess .guessInput {
+    flex: 1; font-family: var(--font-mono); font-weight: 700; font-size: 16px; text-align: center;
+    padding: 10px; border-radius: 7px; border: 1px solid rgba(47,143,224,0.5);
+    background: rgba(10,20,48,0.6); color: var(--white);
+  }
+  .guesslog { display: flex; flex-direction: column; gap: 5px; max-height: 130px; overflow-y: auto; }
+  .gline { font-family: var(--font-mono); font-size: 13px; color: var(--ink-dim); text-align: center; }
+  .gline b { color: var(--white); }
+  .gline.hit { color: var(--success); }
+
+  /* match */
+  .matchboard { display: flex; gap: 14px; justify-content: center; }
+  .matchcol { display: flex; flex-direction: column; gap: 8px; flex: 1; max-width: 160px; }
+  .matchhead { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-dimmer); text-align: center; }
+  .matchcell {
+    all: unset; cursor: pointer; display: flex; align-items: center; gap: 9px;
+    padding: 9px 11px; border-radius: 10px;
+    border: 1px solid rgba(159,178,217,0.28); background: rgba(255,255,255,0.03);
+    transition: border-color 0.15s ease, background 0.15s ease, opacity 0.2s ease;
+  }
+  .matchcell:hover { border-color: var(--blue); }
+  .matchcell:focus-visible { outline: 2px solid var(--gold); }
+  .matchcell .mic { color: #bcd6f2; display: flex; }
+  .matchcell .mlb { font-size: 14px; font-weight: 700; color: var(--white); }
+  .matchcell--icon { justify-content: center; padding: 12px; min-height: 58px; }
+  .matchcell--icon .mic svg { width: 44px; height: 44px; }
+  .matchcell--name { justify-content: center; min-height: 58px; }
+  .matchcell.sel { border-color: var(--gold); background: rgba(232,185,35,0.12); }
+  .matchcell.done { border-color: var(--success); background: rgba(52,196,113,0.14); opacity: 0.65; cursor: default; }
+  .matchcell.done .mic { color: var(--success); }
+  .matchcell.miss { border-color: var(--danger); background: rgba(239,83,80,0.12); animation: shake 0.3s; }
+
+  /* wifi / mesh */
+  .meshwrap { position: relative; max-width: 320px; margin: 0 auto 6px; }
+  .wifigrid { display: grid; grid-template-columns: repeat(var(--cols, 7), 1fr); gap: 4px; }
+  .meshlinks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .meshlinks .lk { stroke: rgba(159,178,217,0.4); stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  .meshlinks .lk.on { stroke: var(--success); stroke-dasharray: none; stroke-width: 2; }
+  .wcell {
+    all: unset; cursor: pointer; aspect-ratio: 1; border-radius: 5px; position: relative;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(159,178,217,0.12);
+    transition: background 0.15s ease;
+  }
+  .wcell:focus-visible { outline: 2px solid var(--gold); }
+  .wcell.cov { background: rgba(47,143,224,0.26); }
+  .wcell.wwall { background: repeating-linear-gradient(45deg, rgba(159,178,217,0.4) 0 4px, rgba(159,178,217,0.15) 4px 8px); cursor: default; border-color: rgba(159,178,217,0.4); }
+  .wcell.wroom::after { content: "⌂"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--ink-dim); z-index: 1; }
+  .wcell.wroom.ok::after { color: var(--success); }
+  .wcell.wroom.ok { box-shadow: inset 0 0 0 2px var(--success); }
+  .wcell.gw { background: var(--success); box-shadow: 0 0 10px 1px rgba(52,196,113,0.6); }
+  .wcell.gw::before { content: ""; position: absolute; inset: 30%; border-radius: 50%; background: #eafff2; z-index: 2; }
+  .wcell.node { background: var(--orange); box-shadow: 0 0 10px 1px rgba(247,148,30,0.6); }
+  .wcell.node::before { content: ""; position: absolute; inset: 30%; border-radius: 50%; background: #fff; z-index: 2; }
+  .wcell.node.disc { box-shadow: inset 0 0 0 2px var(--danger); }
+  .meshcounter { text-align: center; font-family: var(--font-mono); font-size: 12px; color: var(--ink-dim); margin-bottom: 4px; }
+  .wifihint { font-size: 12px; color: var(--ink-dim); text-align: center; min-height: 16px; }
+
+  /* final challenge screen */
+  .finale { text-align: center; padding: 6px 4px 2px; }
+  .finale-lock, .finale-win { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .finale-ic { width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .finale-ic svg { width: 30px; height: 30px; }
+  .finale-ic.locked { background: rgba(70,83,111,0.4); color: #aeb9d0; border: 1px solid rgba(159,178,217,0.3); }
+  .finale-ic.win { background: radial-gradient(circle at 50% 35%, rgba(232,185,35,0.28), rgba(232,185,35,0.05)); color: var(--gold); border: 1px solid rgba(232,185,35,0.5); box-shadow: 0 0 18px -4px rgba(232,185,35,0.6); }
+  .finale-msg { font-size: 14px; line-height: 1.55; color: var(--ink-dim); margin: 0; max-width: 320px; }
+  .finale-msg b { color: var(--white); }
+  .finale-prog { font-family: var(--font-mono); font-size: 12px; color: var(--ink-dimmer); }
+  .finale-code {
+    font-family: var(--font-mono); font-weight: 800; font-size: 30px; letter-spacing: 0.14em;
+    color: var(--gold); padding: 12px 20px; border-radius: 10px; margin-top: 2px;
+    background: rgba(232,185,35,0.08); border: 1px dashed rgba(232,185,35,0.55);
+    text-shadow: 0 0 16px rgba(232,185,35,0.4);
+  }
+  .finale-tip { font-size: 11.5px; color: var(--ink-dimmer); margin: 0; }
+  .finale-namefield { width: 100%; max-width: 300px; }
+  .finale-namefield input { text-align: center; }
+  .finale-genbtn { width: 100%; }
+
+  /* python celebration */
+  .pyfx { position: fixed; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }
+  .pyfx-hero {
+    position: absolute; left: 50%; top: 44%;
+    width: clamp(130px, 26vw, 230px); height: auto;
+    image-rendering: pixelated;
+    transform: translate(-50%, -50%) scale(0) rotate(-220deg);
+    filter: drop-shadow(0 0 22px rgba(255,213,79,0.75));
+    animation: pyHero 2.1s cubic-bezier(.2,.9,.3,1.2) forwards;
+  }
+  @keyframes pyHero {
+    0%   { transform: translate(-50%,-50%) scale(0) rotate(-220deg); opacity: 0; }
+    28%  { transform: translate(-50%,-50%) scale(1.18) rotate(10deg); opacity: 1; }
+    44%  { transform: translate(-50%,-50%) scale(0.96) rotate(-6deg); }
+    56%  { transform: translate(-50%,-50%) scale(1.05) rotate(3deg); }
+    70%  { transform: translate(-50%,-50%) scale(1) rotate(0); opacity: 1; }
+    100% { transform: translate(-50%,-50%) scale(1.06) rotate(0); opacity: 0; }
+  }
+  .pyfx-ring {
+    position: absolute; left: 50%; top: 44%; width: 70px; height: 70px; margin: -35px 0 0 -35px;
+    border-radius: 50%; border: 3px solid rgba(47,143,224,0.85); transform: scale(0);
+    animation: pyRing 1.05s ease-out forwards;
+  }
+  .pyfx-ring.y { border-color: rgba(255,213,79,0.85); animation-delay: 0.12s; }
+  @keyframes pyRing { 0% { transform: scale(0); opacity: 0.9; } 100% { transform: scale(8); opacity: 0; } }
+  .pyfx-mini {
+    position: absolute; left: 0; top: 0; image-rendering: pixelated;
+    will-change: transform, opacity;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pyfx-hero { animation: pyHeroReduced 1s ease forwards; }
+    .pyfx-ring { display: none; }
+  }
+  @keyframes pyHeroReduced {
+    0% { transform: translate(-50%,-50%) scale(0.6); opacity: 0; }
+    30% { transform: translate(-50%,-50%) scale(1); opacity: 1; }
+    100% { transform: translate(-50%,-50%) scale(1); opacity: 0; }
+  }
+
+  /* scroll hint (mobile only) */
+  .scrollhint {
+    display: none; align-items: center; justify-content: center; gap: 8px;
+    margin-top: 10px; font-family: var(--font-mono); font-size: 12px;
+    letter-spacing: 0.03em; color: var(--ink-dim);
+  }
+  .scrollhint .arrows { color: var(--orange); font-size: 15px; animation: nudge 1.4s ease-in-out infinite; }
+  @keyframes nudge { 0%,100% { transform: translateX(0); } 50% { transform: translateX(5px); } }
+
+  /* ============================ MOBILE ============================ */
+  @media (max-width: 720px) {
+    .wrap { padding: 16px 12px 40px; }
+
+    /* header stacks; progress card goes full width */
+    .top { flex-direction: column; align-items: stretch; gap: 14px; margin-bottom: 16px; }
+    .brand h1 { font-size: clamp(26px, 9vw, 34px); }
+    .brand p { font-size: 12.5px; }
+    .progress { min-width: 0; width: 100%; }
+
+    /* the campus map is wide: let it scroll sideways at a tappable size */
+    .mapcard { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; border-radius: 12px; }
+    .mapstage { width: 780px; }              /* wider than the phone → pan horizontally */
+    .mapstage.noimg { width: 100%; }
+
+    /* bigger touch targets */
+    .mk { width: 40px; height: 40px; font-size: 15px; border-width: 3px; }
+    .mk.final { width: 48px; height: 48px; font-size: 20px; }
+
+    .scrollhint { display: flex; }
+
+    /* panel becomes a bottom sheet */
+    .backdrop { align-items: flex-end; padding: 0; }
+    .sheet {
+      max-width: 100%; width: 100%;
+      clip-path: none;
+      border-radius: 20px 20px 0 0;
+      border-bottom: none;
+      padding: 20px 20px calc(22px + env(safe-area-inset-bottom, 0px));
+      animation: sheetUp 0.26s cubic-bezier(.2,.9,.3,1.1) both;
+    }
+    .sheet::before {
+      content: ""; position: absolute; top: 9px; left: 50%; transform: translateX(-50%);
+      width: 42px; height: 4px; border-radius: 3px; background: rgba(159,178,217,0.4);
+    }
+    .sheet h2 { font-size: 20px; }
+    .field .row { flex-direction: column; }
+    .field .row .btn { width: 100%; }
+  }
+  @keyframes sheetUp { from { transform: translateY(100%); opacity: 0.4; } to { transform: none; opacity: 1; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">
+      <span class="kicker">Feira de Cursos · Caça-Desafios</span>
+      <h1>Trilha <span class="accent">Tech</span></h1>
+      <p>Encontre as placas espalhadas pelo campus, escaneie o QR e digite o código para desbloquear cada mini-desafio de lógica e tecnologia.</p>
+    </div>
+    <div class="progress">
+      <div class="prog-top">
+        <span class="prog-lbl">Desafios concluídos</span>
+        <span class="prog-count"><b id="pgDone">0</b><span class="prog-sep">/</span><span id="pgTotal">0</span></span>
+      </div>
+      <div class="prog-seg" id="pgSeg"></div>
+      <div class="prog-foot">
+        <span id="pgPct">0%</span>
+        <button type="button" id="btnReset">zerar progresso</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="mapcard">
+    <div class="mapstage" id="mapstage">
+      <img id="mapImg" src="/static/img/campus-map.jpg" alt="Mapa do campus com os pontos de desafio">
+      <div class="mapfallback">
+        <div>
+          <strong>Mapa oficial ainda não adicionado.</strong><br>
+          Salve a imagem em <code>static/img/campus-map.png</code> e rode <code>collectstatic</code>.<br>
+          Os pontos de desafio já estão posicionados e funcionais.
+        </div>
+      </div>
+      <!-- markers injected by JS -->
+    </div>
+  </div>
+
+  <div class="scrollhint" id="scrollhint"><span class="arrows">↔</span> Arraste o mapa para explorar</div>
+
+  <div class="footer">
+    Dica: cada QR leva direto ao seu ponto. O código fica na placa física. Só quem chega lá consegue.
+  </div>
+</div>
+
+<div class="calib" id="calib">clique no mapa para copiar coordenadas</div>
+
+<!-- sheet -->
+<div class="backdrop" id="backdrop">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <button class="close" id="sheetClose" aria-label="Fechar">×</button>
+    <div class="eyebrow" id="sheetEyebrow">Ponto</div>
+    <h2 id="sheetTitle">Desafio</h2>
+    <p class="sub" id="sheetSub"></p>
+
+    <!-- gate: enter plaque code -->
+    <div class="gate" id="gate">
+      <div class="field" id="codeField">
+        <label for="codeInput">Código da placa</label>
+        <div class="row">
+          <input id="codeInput" maxlength="10" placeholder="Ex: RJ7A2" autocomplete="off" autocapitalize="characters">
+          <button type="button" class="btn btn-orange" id="btnUnlock">Desbloquear</button>
+        </div>
+      </div>
+      <div class="note" id="gateNote"></div>
+    </div>
+
+    <!-- challenge -->
+    <div class="challenge" id="challenge">
+      <p class="qtext" id="qText"></p>
+      <div class="gamearea" id="gamearea"></div>
+      <div class="field" id="answerField" style="display:none">
+        <label for="answerInput">Sua resposta</label>
+        <div class="row">
+          <input id="answerInput" maxlength="24" placeholder="Digite aqui" autocomplete="off">
+          <button type="button" class="btn btn-blue" id="btnAnswer">Responder</button>
+        </div>
+      </div>
+      <div class="choices" id="choices"></div>
+      <div class="note" id="chNote"></div>
+      <div class="explain" id="explain"></div>
+    </div>
+
+    <!-- final challenge: lock message or trail-complete code -->
+    <div class="finale" id="finale" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------------------
+  // CHALLENGE DEFINITIONS. Edit freely. Each point:
+  //   n      : label shown on the map marker (matches the campus map)
+  //   type   : "building" (blue) or "parking" (orange)
+  //   x, y   : position on the map, in PERCENT (use ?calibrate=1 to find these)
+  //   title  : point name
+  //   code   : the code printed on the physical plaque (case-insensitive)
+  //   q      : the challenge prompt (may contain <span class="mono">...</span>)
+  //   kind   : "input"  -> free-text answer, or "choice" -> multiple choice
+  //   answer : accepted answer(s) for input kind (array, case-insensitive)
+  //   options/correct : for choice kind
+  //   explain: shown after solving
+  // ---------------------------------------------------------------------------
+  var POINTS = [
+    { id: 1, n: "1", type: "building", x: 24.4, y: 49.1, title: "Prédio 1", code: "BIN11",
+      q: 'Ligue os bits para montar o número <span class="mono">11</span> em binário.',
+      kind: "binary", bits: 4, target: 11,
+      explain: "11 = 8 + 2 + 1 → <b>1011</b> em binário." },
+    { id: 2, n: "2", type: "building", x: 40.3, y: 43.6, title: "Prédio 2", code: "LOGICA",
+      q: 'Ligue as chaves para <b>acender</b> a lâmpada.',
+      kind: "gates",
+      explain: "Cada porta lógica tem sua regra: AND acende só com as duas ligadas, OR com qualquer uma, XOR com exatamente uma, e NAND quando NÃO estão as duas ligadas." },
+    { id: 3, n: "3", type: "building", x: 34.4, y: 46.9, title: "Prédio 3", code: "FIBRA",
+      q: 'Toque no meio de transmissão de dados <b>mais rápido</b>.',
+      kind: "pick",
+      options: [
+        { icon: '<img src="/static/img/fibra.png" alt="">', label: "Fibra óptica" },
+        { icon: '<img src="/static/img/wi-fi.png" alt="">', label: "Wi-Fi" },
+        { icon: '<img src="/static/img/radio.png" alt="">', label: "Rádio" },
+        { icon: '<img src="/static/img/satelite.png" alt="">', label: "Satélite" }
+      ], correct: 0,
+      explain: "A fibra óptica transmite por luz e chega a dezenas de Gbps, bem à frente de Wi-Fi, rádio ou satélite (que ainda sofre com a distância e a latência)." },
+    { id: 7, n: "7", type: "building", x: 42.6, y: 54.5, title: "Prédio 7", code: "ROBO",
+      q: 'Programe os comandos para o robô chegar até a bandeira.',
+      kind: "robot",
+      explain: "É lógica de algoritmo: uma sequência de instruções que o computador executa em ordem, uma após a outra." },
+    { id: 8, n: "8", type: "building", x: 44.8, y: 60.9, title: "Prédio 8", code: "SINAL",
+      q: 'Memorize a sequência de sinais e repita na mesma ordem.',
+      kind: "simon", pads: 4, len: 4,
+      explain: "Memória em ação! Protocolos de rede também dependem de ordem e temporização dos sinais." },
+    { id: 9, n: "9", type: "building", x: 49.1, y: 67.1, title: "Prédio 9", code: "BUSCA",
+      q: 'Descubra o número secreto usando as dicas de maior e menor.',
+      kind: "guess",
+      explain: "Cortando a faixa pela metade a cada palpite, você faz uma busca binária: pouquíssimas tentativas bastam." },
+    { id: 12, n: "12", type: "building", x: 66.3, y: 46.9, title: "Prédio 12", code: "MESH",
+      q: 'Instale os nós da rede <b>mesh</b> para levar sinal a todos os cômodos, mantendo os nós conectados até o gateway.',
+      kind: "wifi",
+      explain: "Numa rede mesh, vários nós se conectam entre si e repassam o sinal, ampliando a cobertura onde um roteador sozinho não alcança." },
+    { id: "A", n: "A", type: "building", x: 52.5, y: 59.4, title: "Ponto A", code: "PLUGUE",
+      q: 'Conecte cada cabo à sua porta correspondente.',
+      kind: "match",
+      explain: "Cada conector tem um formato próprio: HDMI, USB, RJ45 e VGA não se encaixam no lugar errado." },
+    { id: "JACARE", n: "🐍", type: "jacare", icon: "🐍", x: 58.5, y: 53.5, title: "Deck do Lago", code: "JACARE",
+      q: 'Qual linguagem de programação leva o nome de uma <b>cobra</b>?',
+      kind: "input", answer: ["python"], fx: "python",
+      explain: "Python! 🐍" },
+    // DESAFIO FINAL: bloqueado até concluir todos os outros. Quando a trilha é
+    // completada, o app gera um CÓDIGO ALEATÓRIO (único por dispositivo) que o
+    // visitante leva até a sala para concluir. Sem códigos fixos.
+    { id: "FINAL", n: "★", type: "final", final: true, x: 61.1, y: 36.1,
+      title: "Desafio Final", room: "Sala 408 do Prédio 11" }
+  ];
+
+  var STORE_KEY = "trilha_solved_v1";
+
+  // ---- state ----
+  var solved = load();
+  var current = null;
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); }
+    catch (e) { return []; }
+  }
+  function save() { localStorage.setItem(STORE_KEY, JSON.stringify(solved)); }
+  function isSolved(id) { return solved.indexOf(String(id)) !== -1; }
+  function markSolved(id) { if (!isSolved(id)) { solved.push(String(id)); save(); } }
+  function norm(s) { return String(s).trim().toLowerCase().replace(/\s+/g, ""); }
+
+  // ---- elements ----
+  var stage = document.getElementById("mapstage");
+  var mapImg = document.getElementById("mapImg");
+  var backdrop = document.getElementById("backdrop");
+  var sheetTitle = document.getElementById("sheetTitle");
+  var sheetSub = document.getElementById("sheetSub");
+  var sheetEyebrow = document.getElementById("sheetEyebrow");
+  var gate = document.getElementById("gate");
+  var codeField = document.getElementById("codeField");
+  var codeInput = document.getElementById("codeInput");
+  var gateNote = document.getElementById("gateNote");
+  var challengeEl = document.getElementById("challenge");
+  var qText = document.getElementById("qText");
+  var answerField = document.getElementById("answerField");
+  var answerInput = document.getElementById("answerInput");
+  var choicesEl = document.getElementById("choices");
+  var gamearea = document.getElementById("gamearea");
+  var chNote = document.getElementById("chNote");
+  var explainEl = document.getElementById("explain");
+  var finaleEl = document.getElementById("finale");
+
+  // network-topology glyph used on the final "boss" marker
+  var NET_ICON = '<svg class="neticon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">'
+    + '<line x1="12" y1="6.4" x2="6.2" y2="16"/><line x1="12" y1="6.4" x2="17.8" y2="16"/><line x1="6.5" y1="17.4" x2="17.5" y2="17.4"/>'
+    + '<circle cx="12" cy="5" r="2.5" fill="currentColor" stroke="none"/>'
+    + '<circle cx="5.5" cy="17.4" r="2.5" fill="currentColor" stroke="none"/>'
+    + '<circle cx="18.5" cy="17.4" r="2.5" fill="currentColor" stroke="none"/></svg>';
+
+  var CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6.5L9.5 17 4 11.5"/></svg>';
+
+  // regular points must all be solved before the final unlocks
+  var REGULAR = POINTS.filter(function (p) { return !p.final; });
+  function allRegularSolved() { return REGULAR.every(function (p) { return isSolved(p.id); }); }
+
+  function updateMarker(p) {
+    var b = p._el; if (!b) return;
+    var done = isSolved(p.id);
+    var locked = p.final && !done && !allRegularSolved();
+    b.className = "mk"
+      + (p.type === "parking" ? " parking" : "")
+      + (p.type === "jacare" ? " jacare" : "")
+      + (p.final ? " final" : "")
+      + (locked ? " locked" : "")
+      + (done ? " solved" : "");
+    b.setAttribute("aria-label", p.title + (done ? " (concluído)" : (locked ? " (bloqueado)" : "")));
+    if (p.final) {
+      var badge = done ? '<span class="mkbadge ok">✓</span>'
+                : locked ? '<span class="mkbadge lock">🔒</span>' : "";
+      b.innerHTML = NET_ICON + badge;
+    } else {
+      b.innerHTML = done ? '<span class="chk">✓</span>' : (p.icon || p.n);
+    }
+  }
+
+  // ---- render markers ----
+  POINTS.forEach(function (p) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.style.left = p.x + "%";
+    b.style.top = p.y + "%";
+    b.addEventListener("click", function () { openPoint(p); });
+    p._el = b;
+    stage.appendChild(b);
+    updateMarker(p);
+  });
+
+  // handle missing map image -> show fallback
+  mapImg.addEventListener("error", function () { stage.classList.add("noimg"); });
+  if (mapImg.complete && mapImg.naturalWidth === 0) stage.classList.add("noimg");
+
+  // ---- progress ----
+  function refreshProgress() {
+    var total = REGULAR.length;
+    var done = REGULAR.filter(function (p) { return isSolved(p.id); }).length;
+    document.getElementById("pgDone").textContent = done;
+    document.getElementById("pgTotal").textContent = total;
+
+    var seg = document.getElementById("pgSeg");
+    if (seg.children.length !== total) {
+      seg.innerHTML = "";
+      for (var i = 0; i < total; i++) seg.appendChild(document.createElement("i"));
+    }
+    Array.prototype.forEach.call(seg.children, function (el, i) { el.classList.toggle("on", i < done); });
+
+    var pct = total ? Math.round((done / total) * 100) : 0;
+    var pgPct = document.getElementById("pgPct");
+    pgPct.textContent = pct === 100 ? "Trilha completa!" : pct + "%";
+    pgPct.classList.toggle("done", pct === 100);
+
+    // keep the final marker's locked/unlocked state in sync
+    POINTS.forEach(function (p) { if (p.final) updateMarker(p); });
+  }
+  refreshProgress();
+
+  // ---- open a point ----
+  function openPoint(p) {
+    current = p;
+    sheetEyebrow.textContent = p.final ? "Desafio Final" : (p.type === "parking" ? "Estacionamento" : "Ponto " + p.n);
+    sheetTitle.textContent = p.title;
+    challengeEl.classList.remove("on");
+    gate.classList.remove("hidden");
+    finaleEl.style.display = "none";
+    codeField.classList.remove("bad");
+    gateNote.textContent = "";
+    gateNote.className = "note";
+    codeInput.value = "";
+
+    // the final has its own screen (no plaque code): lock message, or the
+    // trail-complete code the visitor takes to the room.
+    if (p.final) { showFinale(p); return; }
+
+    if (isSolved(p.id)) {
+      // already solved: skip the gate, show the challenge + explanation as review
+      sheetSub.innerHTML = '<span class="solvedTag">' + CHECK_ICON + 'Já concluído</span>';
+      gate.classList.add("hidden");
+      showChallenge(p, true);
+    } else {
+      sheetSub.textContent = "Digite o código que está na placa deste local para liberar o desafio.";
+      showBackdrop();
+      setTimeout(function () { codeInput.focus(); }, 60);
+    }
+  }
+
+  // ---- final challenge screen ----
+  var TICKET_KEY = "trilha_ticket_v1";
+  var ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.4" r="1.2" fill="currentColor" stroke="none"/></svg>';
+  var ICON_TROPHY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 21h8M12 17.5V21M7 4h10v4.5a5 5 0 0 1-10 0V4z"/><path d="M7 6.2H4.2v1.8A2.8 2.8 0 0 0 7 10.8M17 6.2h2.8v1.8A2.8 2.8 0 0 1 17 10.8"/></svg>';
+
+  function ticketData() {
+    try { return JSON.parse(localStorage.getItem(TICKET_KEY) || "null"); }
+    catch (e) { return null; }
+  }
+  function saveTicket(t) { localStorage.setItem(TICKET_KEY, JSON.stringify(t)); }
+
+  function showFinale(p) {
+    gate.classList.add("hidden");
+    challengeEl.classList.remove("on");
+    finaleEl.style.display = "block";
+    finaleEl.innerHTML = "";
+
+    if (!allRegularSolved()) {
+      // locked: don't reveal the room, just the instruction
+      sheetTitle.textContent = "Desafio Final";
+      sheetSub.textContent = "";
+      var got = REGULAR.filter(function (r) { return isSolved(r.id); }).length;
+      finaleEl.innerHTML =
+        '<div class="finale-lock">' +
+          '<div class="finale-ic locked">' + ICON_LOCK + '</div>' +
+          '<p class="finale-msg">Complete todos os desafios para prosseguir.</p>' +
+          '<div class="finale-prog">' + got + ' / ' + REGULAR.length + ' concluídos</div>' +
+        '</div>';
+      showBackdrop();
+      return;
+    }
+
+    if (!isSolved(p.id)) { markSolved(p.id); if (p._el) updateMarker(p); refreshProgress(); }
+    sheetTitle.textContent = "Trilha concluída!";
+    sheetSub.textContent = "";
+
+    var t = ticketData();
+    if (t && t.code) { renderTicket(p, t); showBackdrop(); return; }
+    renderNameForm(p);
+    showBackdrop();
+  }
+
+  function renderNameForm(p) {
+    finaleEl.innerHTML =
+      '<div class="finale-win">' +
+        '<div class="finale-ic win">' + ICON_TROPHY + '</div>' +
+        '<p class="finale-msg">Você completou a Trilha Tech! Preencha seus dados para gerar o seu código.</p>' +
+        '<div class="field finale-namefield">' +
+          '<input id="finalName" maxlength="24" placeholder="Seu nome" autocomplete="off">' +
+          '<input id="finalSchool" maxlength="40" placeholder="Sua escola" autocomplete="off">' +
+          '<button type="button" class="btn btn-orange finale-genbtn" id="finalNameBtn">Gerar código</button>' +
+        '</div>' +
+        '<div class="note" id="finalNote"></div>' +
+      '</div>';
+    var input = document.getElementById("finalName");
+    var schoolInput = document.getElementById("finalSchool");
+    var note = document.getElementById("finalNote");
+    var btn = document.getElementById("finalNameBtn");
+    function submit() {
+      var name = input.value.trim();
+      var school = schoolInput.value.trim();
+      if (name.length < 2) { note.textContent = "Digite seu nome (mínimo 2 letras)."; note.className = "note err"; return; }
+      btn.disabled = true; note.textContent = "Gerando..."; note.className = "note";
+      fetch("/api/trilha/ticket/", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name, school: school })
+      }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (res) {
+          if (!res.ok || !res.d.code) throw new Error("fail");
+          var t = { name: res.d.name || name, code: res.d.code, school: res.d.school || school };
+          saveTicket(t);
+          renderTicket(p, t);
+        })
+        .catch(function () {
+          btn.disabled = false;
+          note.textContent = "Não consegui gerar agora. Tente de novo em instantes.";
+          note.className = "note err";
+        });
+    }
+    btn.addEventListener("click", submit);
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") schoolInput.focus(); });
+    schoolInput.addEventListener("keydown", function (e) { if (e.key === "Enter") submit(); });
+    setTimeout(function () { input.focus(); }, 60);
+  }
+
+  function renderTicket(p, t) {
+    finaleEl.innerHTML =
+      '<div class="finale-win">' +
+        '<div class="finale-ic win">' + ICON_TROPHY + '</div>' +
+        '<p class="finale-msg">Boa, <b>' + escapeHtml(t.name) + '</b>! Leve o código abaixo até a <b>' + p.room + '</b> e digite-o no <b>Desafio RJ45</b> para concluir a trilha.</p>' +
+        '<div class="finale-code">' + t.code + '</div>' +
+        '<p class="finale-tip">O código está ligado ao seu nome, que já vai aparecer no jogo.</p>' +
+      '</div>';
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function showBackdrop() { backdrop.classList.add("open"); }
+  function closeSheet() { backdrop.classList.remove("open"); current = null; }
+
+  document.getElementById("sheetClose").addEventListener("click", closeSheet);
+  backdrop.addEventListener("click", function (e) { if (e.target === backdrop) closeSheet(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSheet(); });
+
+  // ---- gate: check code ----
+  function tryUnlock() {
+    if (!current) return;
+    if (norm(codeInput.value) === norm(current.code)) {
+      gate.classList.add("hidden");
+      showChallenge(current, false);
+    } else {
+      codeField.classList.add("bad");
+      gateNote.textContent = "Código incorreto. Confira a placa e tente de novo.";
+      gateNote.className = "note err";
+      setTimeout(function () { codeField.classList.remove("bad"); }, 400);
+    }
+  }
+  document.getElementById("btnUnlock").addEventListener("click", tryUnlock);
+  codeInput.addEventListener("keydown", function (e) { if (e.key === "Enter") tryUnlock(); });
+
+  // ---- challenge ----
+  function showChallenge(p, review) {
+    challengeEl.classList.add("on");
+    qText.innerHTML = p.q;
+    chNote.textContent = "";
+    chNote.className = "note";
+    explainEl.classList.remove("on");
+    choicesEl.innerHTML = "";
+    gamearea.innerHTML = "";
+    gamearea.className = "gamearea";
+    answerField.style.display = "none";
+    answerInput.disabled = false;
+    if (!backdrop.classList.contains("open")) showBackdrop();
+
+    if (review) {
+      explainEl.innerHTML = '<span class="explain-eyebrow">Resposta</span>'
+        + '<div class="explain-body"><b>' + answerText(p) + '</b><br>' + p.explain + '</div>';
+      explainEl.classList.add("on");
+      return;
+    }
+
+    switch (p.kind) {
+      case "choice": buildChoice(p); break;
+      case "pick":   buildPick(p); break;
+      case "order":  buildOrder(p); break;
+      case "binary": buildBinary(p); break;
+      case "simon":  buildSimon(p); break;
+      case "gates":  buildGates(p); break;
+      case "robot":  buildRobot(p); break;
+      case "guess":  buildGuess(p); break;
+      case "match":  buildMatch(p); break;
+      case "wifi":   buildWifi(p); break;
+      default:
+        answerField.style.display = "flex";
+        answerInput.value = "";
+        setTimeout(function () { answerInput.focus(); }, 60);
+    }
+  }
+
+  var REVIEW_TEXT = {
+    gates: "ligar as chaves conforme a regra da porta lógica",
+    robot: "programar a sequência de comandos até a bandeira",
+    guess: "descobrir o número cortando a faixa pela metade (busca binária)",
+    match: "encaixar cada cabo na porta do mesmo tipo",
+    wifi: "posicionar o roteador para alcançar todos os cômodos"
+  };
+  function answerText(p) {
+    if (p.kind === "choice") return p.options[p.correct];
+    if (p.kind === "pick") return p.options[p.correct].label;
+    if (p.kind === "order") return p.items.map(function (i) { return i.label; }).join(" · ");
+    if (p.kind === "binary") return p.target.toString(2).padStart(p.bits, "0");
+    if (p.kind === "simon") return "repetir a sequência de sinais na ordem mostrada";
+    if (REVIEW_TEXT[p.kind]) return REVIEW_TEXT[p.kind];
+    return p.answer[0];
+  }
+
+  function swatchStyle(c) {
+    if (c && c.indexOf("stripe:") === 0) {
+      var hex = c.slice(7);
+      return "background:repeating-linear-gradient(45deg," + hex + " 0 4px,#fdfaf3 4px 8px)";
+    }
+    return "background:" + c;
+  }
+
+  // ---- choice ----
+  function buildChoice(p) {
+    p.options.forEach(function (opt, i) {
+      var c = document.createElement("button");
+      c.type = "button"; c.className = "choice"; c.textContent = opt;
+      c.addEventListener("click", function () { answerChoice(p, i, c); });
+      choicesEl.appendChild(c);
+    });
+  }
+
+  // ---- pick (tap the correct card) ----
+  function buildPick(p) {
+    gamearea.classList.add("on");
+    var grid = document.createElement("div");
+    grid.className = "pickgrid";
+    p.options.forEach(function (opt, i) {
+      var card = document.createElement("button");
+      card.type = "button"; card.className = "pickcard";
+      card.innerHTML = '<span class="ic">' + opt.icon + '</span><span class="lb">' + opt.label + '</span>';
+      card.addEventListener("click", function () {
+        if (i === p.correct) {
+          card.classList.add("correct");
+          Array.prototype.forEach.call(grid.children, function (c) { c.disabled = true; });
+          win(p);
+        } else {
+          card.classList.add("wrong");
+          chNote.textContent = "Esse não é o mais rápido. Tente outro!";
+          chNote.className = "note err";
+        }
+      });
+      grid.appendChild(card);
+    });
+    gamearea.appendChild(grid);
+  }
+
+  // ---- order (build the sequence in the right order) ----
+  function buildOrder(p) {
+    gamearea.classList.add("on");
+    var line = document.createElement("div"); line.className = "orderline";
+    var bank = document.createElement("div"); bank.className = "orderbank";
+    var placed = [];
+
+    function chip(item, idx, where) {
+      var el = document.createElement("button");
+      el.type = "button"; el.className = "chip";
+      el.innerHTML = '<span class="sw" style="' + swatchStyle(item.c) + '"></span>' + item.label;
+      el.dataset.idx = idx;
+      el.addEventListener("click", function () {
+        if (where === "bank") { placed.push(idx); render(); }
+        else { placed.splice(placed.indexOf(idx), 1); render(); }
+      });
+      return el;
+    }
+    function render() {
+      line.innerHTML = ""; bank.innerHTML = "";
+      placed.forEach(function (idx, pos) {
+        var el = chip(p.items[idx], idx, "line");
+        el.insertAdjacentHTML("afterbegin", '<span class="idx">' + (pos + 1) + '</span> ');
+        line.appendChild(el);
+      });
+      p.items.forEach(function (item, idx) {
+        if (placed.indexOf(idx) === -1) bank.appendChild(chip(item, idx, "bank"));
+      });
+      gamearea.classList.remove("bad");
+      if (placed.length === p.items.length) {
+        var ok = placed.every(function (idx, pos) { return idx === pos; });
+        if (ok) { disableAll(); win(p); }
+        else {
+          gamearea.classList.add("bad");
+          chNote.textContent = "A ordem não está certa. Ajuste as cores.";
+          chNote.className = "note err";
+        }
+      } else {
+        chNote.textContent = ""; chNote.className = "note";
+      }
+    }
+    function disableAll() {
+      Array.prototype.forEach.call(line.querySelectorAll(".chip"), function (c) { c.disabled = true; });
+    }
+    gamearea.appendChild(line);
+    gamearea.appendChild(bank);
+    render();
+  }
+
+  // ---- binary (toggle bits to hit the target) ----
+  function buildBinary(p) {
+    gamearea.classList.add("on");
+    var wrap = document.createElement("div");
+    var row = document.createElement("div"); row.className = "bits";
+    var bitsOn = [];
+    for (var i = 0; i < p.bits; i++) bitsOn.push(0);
+
+    function value() {
+      return bitsOn.reduce(function (acc, b, i) {
+        return acc + b * Math.pow(2, p.bits - 1 - i);
+      }, 0);
+    }
+    var readout = document.createElement("div"); readout.className = "binreadout";
+
+    function refresh() {
+      var v = value();
+      readout.innerHTML = 'valor atual: <b>' + v + '</b>';
+      if (v === p.target) { win(p); Array.prototype.forEach.call(row.children, function (b) { b.disabled = true; }); }
+    }
+    for (var j = 0; j < p.bits; j++) {
+      (function (j) {
+        var place = Math.pow(2, p.bits - 1 - j);
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "bit";
+        b.innerHTML = '<span class="b">0</span><span class="p">' + place + '</span>';
+        b.addEventListener("click", function () {
+          bitsOn[j] = bitsOn[j] ? 0 : 1;
+          b.classList.toggle("on", !!bitsOn[j]);
+          b.querySelector(".b").textContent = bitsOn[j];
+          refresh();
+        });
+        row.appendChild(b);
+      })(j);
+    }
+    wrap.appendChild(row); wrap.appendChild(readout);
+    gamearea.appendChild(wrap);
+    readout.innerHTML = 'valor atual: <b>0</b>';
+  }
+
+  // ---- simon (watch the signal sequence, then repeat) ----
+  function buildSimon(p) {
+    gamearea.classList.add("on");
+    var grid = document.createElement("div"); grid.className = "simon";
+    var pads = [];
+    for (var i = 0; i < p.pads; i++) {
+      var pad = document.createElement("button");
+      pad.type = "button"; pad.className = "pad p" + i;
+      pad.style.color = ["#2f8fe0", "#f7941e", "#3aa655", "#e8b923"][i];
+      pads.push(pad); grid.appendChild(pad);
+    }
+    var ctrls = document.createElement("div"); ctrls.className = "simonctrls";
+    var watchBtn = document.createElement("button");
+    watchBtn.type = "button"; watchBtn.className = "btn btn-blue"; watchBtn.textContent = "▶ Assistir sequência";
+    ctrls.appendChild(watchBtn);
+    gamearea.appendChild(grid); gamearea.appendChild(ctrls);
+
+    var seq = [];
+    for (var s = 0; s < p.len; s++) seq.push(Math.floor(Math.random() * p.pads));
+    var inputPos = 0;
+    var accepting = false;
+
+    function flash(idx, ms) {
+      pads[idx].classList.add("lit");
+      setTimeout(function () { pads[idx].classList.remove("lit"); }, ms);
+    }
+    function playSeq() {
+      accepting = false; grid.classList.add("playing");
+      chNote.textContent = "Observe…"; chNote.className = "note";
+      var t = 350;
+      seq.forEach(function (idx) {
+        setTimeout(function () { flash(idx, 320); }, t); t += 520;
+      });
+      setTimeout(function () {
+        grid.classList.remove("playing"); accepting = true; inputPos = 0;
+        chNote.textContent = "Sua vez! Repita a sequência."; chNote.className = "note";
+      }, t + 100);
+    }
+    pads.forEach(function (pad, idx) {
+      pad.addEventListener("click", function () {
+        if (!accepting) return;
+        flash(idx, 200);
+        if (idx === seq[inputPos]) {
+          inputPos++;
+          if (inputPos === seq.length) { accepting = false; win(p); }
+        } else {
+          accepting = false;
+          chNote.textContent = "Ops! Sequência errada. Assista de novo.";
+          chNote.className = "note err";
+        }
+      });
+    });
+    watchBtn.addEventListener("click", playSeq);
+    setTimeout(playSeq, 400);
+  }
+
+  // ---- gates (logic gates: flip switches to light the lamp) ----
+  function buildGates(p) {
+    gamearea.classList.add("on");
+    var GATES = ["AND", "OR", "XOR", "NAND"];
+    var gate = GATES[Math.floor(Math.random() * GATES.length)];
+    var a = 0, b = 0, solved = false;
+    var out = function () {
+      return gate === "AND" ? (a && b) : gate === "OR" ? (a || b)
+           : gate === "XOR" ? (a !== b) : !(a && b);
+    };
+    var wrap = document.createElement("div");
+    wrap.className = "gates";
+    wrap.innerHTML =
+      '<div class="gaterow">' +
+        '<button type="button" class="sw" data-in="a"><span class="swst">0</span><span class="swlb">A</span></button>' +
+        '<div class="gatebox">' + gate + '</div>' +
+        '<button type="button" class="sw" data-in="b"><span class="swst">0</span><span class="swlb">B</span></button>' +
+      '</div>' +
+      '<div class="lamp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.6 1 1.2 1 2h6c0-.8.3-1.4 1-2A6 6 0 0 0 12 3z"/></svg></div>' +
+      '<div class="gatehint">Porta <b>' + gate + '</b></div>';
+    gamearea.appendChild(wrap);
+    var lamp = wrap.querySelector(".lamp");
+    function refresh() {
+      var on = !!out();
+      lamp.classList.toggle("on", on);
+      if (on && !solved) { solved = true; win(p); }
+    }
+    Array.prototype.forEach.call(wrap.querySelectorAll(".sw"), function (sw) {
+      sw.addEventListener("click", function () {
+        if (sw.dataset.in === "a") { a = a ? 0 : 1; sw.classList.toggle("on", !!a); sw.querySelector(".swst").textContent = a; }
+        else { b = b ? 0 : 1; sw.classList.toggle("on", !!b); sw.querySelector(".swst").textContent = b; }
+        refresh();
+      });
+    });
+  }
+
+  // ---- robot (queue movement commands to reach the flag) ----
+  function buildRobot(p) {
+    gamearea.classList.add("on");
+    var N = 5, start = { x: 0, y: 4 }, goal = { x: 4, y: 0 }, walls = [{ x: 2, y: 2 }, { x: 3, y: 3 }];
+    var pos = { x: start.x, y: start.y };
+    var queue = [], running = false, solved = false;
+
+    var grid = document.createElement("div"); grid.className = "robotgrid";
+    var cells = {};
+    for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
+      var c = document.createElement("div"); c.className = "rcell";
+      if (x === goal.x && y === goal.y) c.innerHTML = '<span class="flag">⚑</span>';
+      if (walls.some(function (w) { return w.x === x && w.y === y; })) c.classList.add("wall");
+      cells[x + "_" + y] = c; grid.appendChild(c);
+    }
+    var robot = document.createElement("div"); robot.className = "robot"; robot.textContent = "◆";
+    function place() { cells[pos.x + "_" + pos.y].appendChild(robot); }
+    place();
+
+    var qrow = document.createElement("div"); qrow.className = "robotqueue";
+    var pad = document.createElement("div"); pad.className = "robotpad";
+    var DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+    var ARR = { up: "↑", down: "↓", left: "←", right: "→" };
+    function renderQ() { qrow.textContent = queue.length ? queue.map(function (d) { return ARR[d]; }).join("  ") : "sua sequência aparece aqui"; }
+    renderQ();
+
+    ["up", "left", "right", "down"].forEach(function (d) {
+      var btn = document.createElement("button"); btn.type = "button"; btn.className = "rbtn"; btn.textContent = ARR[d];
+      btn.addEventListener("click", function () { if (!running && !solved) { queue.push(d); renderQ(); } });
+      pad.appendChild(btn);
+    });
+    var runBtn = document.createElement("button"); runBtn.type = "button"; runBtn.className = "btn btn-blue rbtn-run"; runBtn.textContent = "▶ Executar";
+    var clrBtn = document.createElement("button"); clrBtn.type = "button"; clrBtn.className = "rbtn-clr"; clrBtn.textContent = "limpar";
+    var ctrls = document.createElement("div"); ctrls.className = "robotctrls";
+    ctrls.appendChild(runBtn); ctrls.appendChild(clrBtn);
+
+    clrBtn.addEventListener("click", function () { if (running) return; queue = []; renderQ(); });
+    function reset() { pos = { x: start.x, y: start.y }; place(); }
+    function run() {
+      if (running || solved || !queue.length) return;
+      running = true; reset();
+      var i = 0;
+      (function step() {
+        if (i >= queue.length) {
+          running = false;
+          if (pos.x === goal.x && pos.y === goal.y) { solved = true; win(p); }
+          else { chNote.textContent = "O robô não chegou à bandeira. Ajuste os comandos."; chNote.className = "note err"; }
+          return;
+        }
+        var d = DIRS[queue[i++]], nx = pos.x + d[0], ny = pos.y + d[1];
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N || walls.some(function (w) { return w.x === nx && w.y === ny; })) {
+          running = false;
+          chNote.textContent = "Bateu numa parede! Tente outro caminho."; chNote.className = "note err";
+          setTimeout(reset, 500); return;
+        }
+        pos = { x: nx, y: ny }; place();
+        setTimeout(step, 260);
+      })();
+    }
+    runBtn.addEventListener("click", run);
+
+    gamearea.appendChild(grid);
+    gamearea.appendChild(qrow);
+    gamearea.appendChild(pad);
+    gamearea.appendChild(ctrls);
+  }
+
+  // ---- guess (higher/lower number hunt = binary search) ----
+  function buildGuess(p) {
+    gamearea.classList.add("on");
+    var max = [50, 100][Math.floor(Math.random() * 2)];
+    var secret = 1 + Math.floor(Math.random() * max);
+    var lo = 1, hi = max, tries = 0, done = false;
+    var optimal = Math.ceil(Math.log2(max));
+    var wrap = document.createElement("div"); wrap.className = "guess";
+    wrap.innerHTML =
+      '<div class="guessrange">Penso num número entre <b class="glo">1</b> e <b class="ghi">' + max + '</b>.</div>' +
+      '<div class="field"><div class="row">' +
+        '<input class="guessInput" type="number" min="1" max="' + max + '" inputmode="numeric" placeholder="seu palpite">' +
+        '<button type="button" class="btn btn-blue guessBtn">Chutar</button>' +
+      '</div></div>' +
+      '<div class="guesslog"></div>';
+    gamearea.appendChild(wrap);
+    var input = wrap.querySelector(".guessInput");
+    var log = wrap.querySelector(".guesslog");
+    function submit() {
+      if (done) return;
+      var n = parseInt(input.value, 10);
+      if (isNaN(n) || n < 1 || n > max) { chNote.textContent = "Digite um número entre 1 e " + max + "."; chNote.className = "note err"; return; }
+      tries++;
+      var line = document.createElement("div"); line.className = "gline";
+      if (n === secret) {
+        line.innerHTML = "<b>" + n + "</b> é o número!";
+        line.classList.add("hit"); log.appendChild(line);
+        done = true;
+        chNote.textContent = "Acertou em " + tries + " tentativa" + (tries > 1 ? "s" : "") + " (o ideal era " + optimal + ").";
+        chNote.className = "note ok";
+        win(p);
+      } else {
+        var up = n < secret;
+        if (up) lo = Math.max(lo, n + 1); else hi = Math.min(hi, n - 1);
+        line.innerHTML = n + " → é <b>" + (up ? "MAIOR" : "MENOR") + "</b>";
+        log.appendChild(line);
+        wrap.querySelector(".glo").textContent = lo;
+        wrap.querySelector(".ghi").textContent = hi;
+        input.value = ""; input.focus();
+      }
+    }
+    wrap.querySelector(".guessBtn").addEventListener("click", submit);
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") submit(); });
+    setTimeout(function () { input.focus(); }, 60);
+  }
+
+  // ---- match (connect each cable to its port) ----
+  var PORT_ICONS = {
+    hdmi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 9h16l-2.5 5H6.5z"/><path d="M8 9V7h8v2"/></svg>',
+    usb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V5"/><path d="M12 5l-3 3M12 5l3 3"/><circle cx="12" cy="21" r="1" fill="currentColor" stroke="none"/><path d="M8 13l-3 2v2M16 11l3 2v2"/><rect x="6.5" y="12" width="3" height="3" rx="0.5"/><circle cx="17.5" cy="10.5" r="1.4" fill="currentColor" stroke="none"/></svg>',
+    rj45: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 6h12v9H6z"/><path d="M9 15v2h6v-2"/><path d="M8 6V9M10 6V9M12 6V9M14 6V9M16 6V9"/></svg>',
+    vga: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4.5 8h15l-1.3 8H5.8z"/><path d="M2.5 9.5l2-1.5M21.5 9.5l-2-1.5"/><g fill="currentColor" stroke="none"><circle cx="8" cy="10.5" r="0.7"/><circle cx="11" cy="10.5" r="0.7"/><circle cx="14" cy="10.5" r="0.7"/><circle cx="16.4" cy="10.5" r="0.7"/><circle cx="9.4" cy="13.5" r="0.7"/><circle cx="12.2" cy="13.5" r="0.7"/><circle cx="15" cy="13.5" r="0.7"/></g></svg>'
+  };
+  function buildMatch(p) {
+    gamearea.classList.add("on");
+    var items = [
+      { k: "hdmi", label: "HDMI" }, { k: "usb", label: "USB" },
+      { k: "rj45", label: "RJ45" }, { k: "vga", label: "VGA" }
+    ];
+    function shuf(arr) { var a = arr.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+    var icons = shuf(items), ports = shuf(items);
+    var selected = null, matched = 0;
+    var board = document.createElement("div"); board.className = "matchboard";
+    var colL = document.createElement("div"); colL.className = "matchcol";
+    var colR = document.createElement("div"); colR.className = "matchcol";
+    colL.innerHTML = '<div class="matchhead">Conector</div>';
+    colR.innerHTML = '<div class="matchhead">Nome</div>';
+
+    function cell(item, side) {
+      var el = document.createElement("button");
+      el.type = "button"; el.className = "matchcell " + (side === "L" ? "matchcell--icon" : "matchcell--name");
+      el.dataset.k = item.k; el.dataset.side = side;
+      el.setAttribute("aria-label", side === "L" ? "Conector (imagem)" : item.label);
+      el.innerHTML = side === "L"
+        ? '<span class="mic">' + PORT_ICONS[item.k] + '</span>'
+        : '<span class="mlb">' + item.label + '</span>';
+      el.addEventListener("click", function () { onPick(el); });
+      return el;
+    }
+    icons.forEach(function (it) { colL.appendChild(cell(it, "L")); });
+    ports.forEach(function (it) { colR.appendChild(cell(it, "R")); });
+    board.appendChild(colL); board.appendChild(colR);
+    gamearea.appendChild(board);
+
+    function onPick(el) {
+      if (el.classList.contains("done")) return;
+      if (!selected) { selected = el; el.classList.add("sel"); return; }
+      if (selected === el) { el.classList.remove("sel"); selected = null; return; }
+      if (selected.dataset.side === el.dataset.side) { selected.classList.remove("sel"); selected = el; el.classList.add("sel"); return; }
+      // one from each side
+      if (selected.dataset.k === el.dataset.k) {
+        selected.classList.remove("sel"); selected.classList.add("done"); el.classList.add("done");
+        selected = null; matched++;
+        if (matched === items.length) win(p);
+      } else {
+        var a = selected, b = el;
+        a.classList.remove("sel"); a.classList.add("miss"); b.classList.add("miss");
+        selected = null;
+        setTimeout(function () { a.classList.remove("miss"); b.classList.remove("miss"); }, 450);
+        chNote.textContent = "Esses não combinam. Tente outro par."; chNote.className = "note err";
+      }
+    }
+  }
+
+  // ---- wifi / mesh (place nodes that cover the rooms AND stay linked to the gateway) ----
+  function buildWifi(p) {
+    gamearea.classList.add("on");
+    var W = 7, H = 5, R = 2.4, MR = 3.2, MAX = 2;
+    var walls = [{ x: 3, y: 0 }, { x: 3, y: 4 }];
+    var rooms = [{ x: 2, y: 0 }, { x: 2, y: 4 }, { x: 5, y: 1 }, { x: 5, y: 3 }, { x: 6, y: 2 }];
+    var gateway = { x: 0, y: 2, gw: true };
+    var nodes = [];               // player-placed mesh nodes
+    var solved = false;
+    var isWall = function (x, y) { return walls.some(function (w) { return w.x === x && w.y === y; }); };
+    function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+    function cx(x) { return (x + 0.5) / W * 100; }
+    function cy(y) { return (y + 0.5) / H * 100; }
+
+    function los(x0, y0, x1, y1) {
+      var dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+      var sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx - dy, x = x0, y = y0;
+      while (true) {
+        if (!(x === x0 && y === y0) && !(x === x1 && y === y1) && isWall(x, y)) return false;
+        if (x === x1 && y === y1) break;
+        var e2 = 2 * err;
+        if (e2 > -dy) { err -= dy; x += sx; }
+        if (e2 < dx) { err += dx; y += sy; }
+      }
+      return true;
+    }
+    function linked(a, b) { return dist(a, b) <= MR && los(a.x, a.y, b.x, b.y); }
+    function allNodes() { return [gateway].concat(nodes); }
+    // nodes reachable from the gateway through the mesh graph
+    function connected() {
+      var all = allNodes(), seen = [0], stack = [0];
+      while (stack.length) {
+        var u = stack.pop();
+        for (var v = 0; v < all.length; v++) {
+          if (seen.indexOf(v) === -1 && linked(all[u], all[v])) { seen.push(v); stack.push(v); }
+        }
+      }
+      return seen.map(function (i) { return all[i]; });
+    }
+    function coveredBy(conn, x, y) {
+      return conn.some(function (nd) { return dist(nd, { x: x, y: y }) <= R && los(nd.x, nd.y, x, y); });
+    }
+
+    var wrap = document.createElement("div"); wrap.className = "meshwrap";
+    var grid = document.createElement("div"); grid.className = "wifigrid"; grid.style.setProperty("--cols", W);
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "meshlinks"); svg.setAttribute("viewBox", "0 0 100 100"); svg.setAttribute("preserveAspectRatio", "none");
+    var cells = [];
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      var c = document.createElement("button");
+      c.type = "button"; c.className = "wcell";
+      c.dataset.x = x; c.dataset.y = y;
+      if (isWall(x, y)) c.classList.add("wwall");
+      if (rooms.some(function (r) { return r.x === x && r.y === y; })) c.classList.add("wroom");
+      c.addEventListener("click", onCell);
+      cells.push(c); grid.appendChild(c);
+    }
+    wrap.appendChild(grid); wrap.appendChild(svg);
+    var hint = document.createElement("div"); hint.className = "wifihint";
+    hint.textContent = "Verde: gateway. Toque para instalar ou remover nós mesh.";
+    var counter = document.createElement("div"); counter.className = "meshcounter";
+    gamearea.appendChild(wrap); gamearea.appendChild(counter); gamearea.appendChild(hint);
+
+    function onCell() {
+      if (solved || this.classList.contains("wwall")) return;
+      var x = +this.dataset.x, y = +this.dataset.y;
+      if (x === gateway.x && y === gateway.y) return;
+      var idx = nodes.findIndex(function (n) { return n.x === x && n.y === y; });
+      if (idx > -1) { nodes.splice(idx, 1); }
+      else { if (nodes.length >= MAX) { chNote.textContent = "Você só tem " + MAX + " nós mesh. Remova um para mover."; chNote.className = "note err"; return; }
+             nodes.push({ x: x, y: y }); chNote.textContent = ""; chNote.className = "note"; }
+      redraw();
+    }
+
+    function drawLinks(conn) {
+      var all = allNodes(), parts = [];
+      for (var i = 0; i < all.length; i++) for (var j = i + 1; j < all.length; j++) {
+        if (linked(all[i], all[j])) {
+          var on = conn.indexOf(all[i]) > -1 && conn.indexOf(all[j]) > -1;
+          parts.push('<line x1="' + cx(all[i].x) + '" y1="' + cy(all[i].y) + '" x2="' + cx(all[j].x) + '" y2="' + cy(all[j].y) + '" class="lk' + (on ? " on" : "") + '"/>');
+        }
+      }
+      svg.innerHTML = parts.join("");
+    }
+
+    function redraw() {
+      var conn = connected();
+      cells.forEach(function (c) {
+        var x = +c.dataset.x, y = +c.dataset.y;
+        var cov = !c.classList.contains("wwall") && coveredBy(conn, x, y);
+        c.classList.toggle("cov", cov);
+        c.classList.toggle("gw", x === gateway.x && y === gateway.y);
+        var isNode = nodes.some(function (n) { return n.x === x && n.y === y; });
+        c.classList.toggle("node", isNode);
+        c.classList.toggle("disc", isNode && conn.every(function (n) { return !(n.x === x && n.y === y); }));
+        if (c.classList.contains("wroom")) c.classList.toggle("ok", cov);
+      });
+      drawLinks(conn);
+      counter.textContent = "Nós mesh: " + nodes.length + " / " + MAX;
+      var allOk = rooms.every(function (r) { return coveredBy(conn, r.x, r.y); });
+      if (allOk && !solved) { solved = true; win(p); }
+      else { hint.textContent = allOk ? "" : "Cubra todos os cômodos mantendo os nós ligados ao gateway (linhas verdes)."; }
+    }
+    redraw();
+  }
+
+  function win(p) {
+    markSolved(p.id);
+    if (p._el) updateMarker(p);
+    refreshProgress();
+    chNote.textContent = p.final ? "Trilha Tech concluída! Você é fera em redes!" : "Correto! Desafio concluído.";
+    chNote.className = "note ok";
+    explainEl.innerHTML = '<span class="explain-eyebrow">Por que</span><div class="explain-body">' + p.explain + '</div>';
+    explainEl.classList.add("on");
+    if (p.fx === "python") playPython();
+  }
+
+  // ---- python celebration: hero pop + shockwave rings + slithering mini logos ----
+  var PY_SRC = "/static/img/python-logo.png";
+  function playPython() {
+    var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var ov = document.createElement("div"); ov.className = "pyfx";
+    var r1 = document.createElement("div"); r1.className = "pyfx-ring";
+    var r2 = document.createElement("div"); r2.className = "pyfx-ring y";
+    var hero = document.createElement("img"); hero.className = "pyfx-hero"; hero.src = PY_SRC; hero.alt = "";
+    ov.appendChild(r1); ov.appendChild(r2); ov.appendChild(hero);
+    document.body.appendChild(ov);
+
+    if (reduce) { setTimeout(function () { ov.remove(); }, 1000); return; }
+
+    var cxp = window.innerWidth / 2, cyp = window.innerHeight * 0.44;
+    var N = 16, minis = [];
+    for (var i = 0; i < N; i++) {
+      var img = document.createElement("img"); img.className = "pyfx-mini"; img.src = PY_SRC; img.alt = "";
+      var sz = 22 + Math.random() * 24; img.style.width = sz + "px"; img.style.height = sz + "px";
+      ov.appendChild(img);
+      minis.push({
+        el: img, sz: sz,
+        ang: (i / N) * Math.PI * 2 + (Math.random() - 0.5) * 0.5,
+        speed: 3 + Math.random() * 3.5,
+        phase: Math.random() * 6.28, wob: 16 + Math.random() * 26,
+        rot: Math.random() * 360, vr: (Math.random() - 0.5) * 12,
+        life: 1200 + Math.random() * 600, born: performance.now() + i * 22
+      });
+    }
+    var start = performance.now();
+    function frame(now) {
+      var alive = false;
+      minis.forEach(function (m) {
+        if (now < m.born) { alive = true; return; }
+        var age = now - m.born;
+        if (age > m.life) { m.el.style.opacity = "0"; return; }
+        alive = true;
+        var p = age / m.life;
+        var dist = m.speed * (age / 16);
+        var perp = m.ang + Math.PI / 2;
+        var wob = Math.sin(age / 85 + m.phase) * m.wob;
+        var x = cxp + Math.cos(m.ang) * dist + Math.cos(perp) * wob;
+        var y = cyp + Math.sin(m.ang) * dist + Math.sin(perp) * wob;
+        m.rot += m.vr;
+        m.el.style.transform = "translate(" + (x - m.sz / 2) + "px," + (y - m.sz / 2) + "px) rotate(" + m.rot + "deg)";
+        m.el.style.opacity = String(1 - p);
+      });
+      if (now - start < 2400 && alive) requestAnimationFrame(frame);
+      else ov.remove();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function answerChoice(p, i, el) {
+    if (i === p.correct) {
+      el.classList.add("correct");
+      Array.prototype.forEach.call(choicesEl.children, function (c) { c.disabled = true; c.style.cursor = "default"; });
+      win(p);
+    } else {
+      el.classList.add("wrong");
+      chNote.textContent = "Não é essa. Tente outra alternativa.";
+      chNote.className = "note err";
+    }
+  }
+
+  function answerInputCheck() {
+    var p = current; if (!p) return;
+    var ok = p.answer.some(function (a) { return norm(a) === norm(answerInput.value); });
+    if (ok) {
+      answerInput.disabled = true;
+      win(p);
+    } else {
+      chNote.textContent = "Resposta incorreta. Pense de novo!";
+      chNote.className = "note err";
+      answerInput.select();
+    }
+  }
+  document.getElementById("btnAnswer").addEventListener("click", answerInputCheck);
+  answerInput.addEventListener("keydown", function (e) { if (e.key === "Enter") answerInputCheck(); });
+
+  // ---- reset ----
+  document.getElementById("btnReset").addEventListener("click", function () {
+    if (!confirm("Zerar todo o seu progresso neste dispositivo?")) return;
+    solved = []; save();
+    localStorage.removeItem(TICKET_KEY);
+    POINTS.forEach(function (p) { updateMarker(p); });
+    refreshProgress();
+  });
+
+  // ---- deep link (?p=ID) + calibration (?calibrate=1) ----
+  var params = new URLSearchParams(location.search);
+  var deep = params.get("p");
+  if (deep) {
+    var target = POINTS.filter(function (p) { return String(p.id) === deep; })[0];
+    if (target) setTimeout(function () { openPoint(target); }, 200);
+  }
+  // mobile: hide the swipe hint once the map is scrolled
+  var mapcard = document.querySelector(".mapcard");
+  var scrollhint = document.getElementById("scrollhint");
+  if (mapcard && scrollhint) {
+    mapcard.addEventListener("scroll", function () { scrollhint.style.display = "none"; }, { passive: true, once: true });
+  }
+
+  if (params.get("calibrate") === "1") {
+    document.body.classList.add("calibrate");
+    var calib = document.getElementById("calib");
+    stage.addEventListener("click", function (e) {
+      if (e.target.classList.contains("mk")) return;
+      var r = stage.getBoundingClientRect();
+      var x = ((e.clientX - r.left) / r.width * 100).toFixed(1);
+      var y = ((e.clientY - r.top) / r.height * 100).toFixed(1);
+      var txt = "x: " + x + ", y: " + y;
+      calib.textContent = txt;
+      if (navigator.clipboard) navigator.clipboard.writeText("{ x: " + x + ", y: " + y + " }").catch(function () {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
